@@ -16,10 +16,34 @@ local front_widgets = {
 	jbox.momentary_button{ graphics = { node = "UndoClick" }, value = "/custom_properties/undo_held" },
 	jbox.sequence_meter{ graphics = { node = "LoopLights" }, value = "/custom_properties/loop_light_frame" },
 	jbox.static_decoration{ graphics = { node = "Display" } },
-	jbox.static_decoration{ graphics = { node = "Logo" } },
 	jbox.analog_knob{ graphics = { node = "InputLevel" }, value = "/custom_properties/input_level" },
 	jbox.analog_knob{ graphics = { node = "LoopLevel" }, value = "/custom_properties/loop_level" },
 	jbox.toggle_button{ graphics = { node = "Thru" }, value = "/custom_properties/thru" },
+	jbox.sequence_meter{ graphics = { node = "InMeter" }, value = "/custom_properties/in_meter_frame" },
+	jbox.sequence_meter{ graphics = { node = "OutMeter" }, value = "/custom_properties/out_meter_frame" },
+	-- The display and its playhead, drawn by DisplayPanel.cpp, which finds
+	-- the values by their place in these lists. One unit of their
+	-- coordinates is five pixels of the panel.
+	jbox.custom_display{
+		graphics = { node = "DisplayArea" },
+		background = "transparent",
+		display_width_pixels = 562,
+		display_height_pixels = 299,
+		display_id = 1,
+		values = { "/custom_properties/display_info", "/custom_properties/display_kept", "/custom_properties/display_step" },
+		show_remote_box = false,
+		show_automation_rect = false,
+	},
+	jbox.custom_display{
+		graphics = { node = "PlayheadArea" },
+		background = "transparent",
+		display_width_pixels = 562,
+		display_height_pixels = 299,
+		display_id = 2,
+		values = { "/custom_properties/display_position", "/custom_properties/display_duration", "/custom_properties/playhead" },
+		show_remote_box = false,
+		show_automation_rect = false,
+	},
 }
 for loop = 1, 8 do
 	table.insert(front_widgets, jbox.momentary_button{

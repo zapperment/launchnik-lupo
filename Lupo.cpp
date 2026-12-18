@@ -1,6 +1,7 @@
 #include "Lupo.h"
 
 #include <cmath>
+#include <cstring>
 
 #include "LoopClock.h"
 
@@ -22,6 +23,26 @@ const TJBox_UInt32 kMergeFrames = 32768;
 const TJBox_Float64 kFadeSeconds = 0.005;
 // Tempos this close to a loop's recorded tempo play it frame by frame.
 const TJBox_Float64 kSameTempo = 1e-4;
+// The display's playhead runs from 1 at a loop's start to this at its end.
+const int kLastPosition = 4096;
+// The meters' lights come on at these levels, in dB; the last is clipping.
+const float kMeterLevels[] = { -48.0f, -40.0f, -33.0f, -27.0f, -21.0f, -16.0f, -12.0f, -9.0f, -6.0f, -3.0f, -1.0f, 0.0f };
+const int kMeterLights = sizeof(kMeterLevels) / sizeof(kMeterLevels[0]);
+// How fast the meters fall back, in dB per second.
+const float kMeterFall = 24.0f;
+
+// Appends iNumber's digits to oText at ioAt.
+void AppendNumber(long long iNumber, char oText[], int& ioAt) {
+	char digits[20];
+	int count = 0;
+	do {
+		digits[count++] = static_cast<char>('0' + iNumber % 10);
+		iNumber /= 10;
+	} while (iNumber > 0 && count < 20);
+	while (count > 0) {
+		oText[ioAt++] = digits[--count];
+	}
+}
 
 bool IsPress(const TJBox_PropertyDiff& iDiff) {
 	return JBox_GetBoolean(iDiff.fCurrentValue);
@@ -77,10 +98,29 @@ CLupo::CLupo(TJBox_Float64 iSampleRate)
 	  fFadingLoop(-1),
 	  fFadingPosition(0.0),
 	  fFadingLeft(0),
+	  fDisplayInfo(JBox_MakePropertyRef(fCustomProperties, "display_info")),
+	  fDisplayKept(JBox_MakePropertyRef(fCustomProperties, "display_kept")),
+	  fDisplayStep(JBox_MakePropertyRef(fCustomProperties, "display_step")),
+	  fDisplayDuration(JBox_MakePropertyRef(fCustomProperties, "display_duration")),
+	  // Not what any string can be, so the first writes happen.
+	  fShownKeptLength(-1),
+	  fShownStepLength(-1),
+	  fShownDuration(-1),
+	  fShownPosition(-1),
+	  fBatchesSinceDisplay(0),
+	  // 30 ms, to stay clear of the host's 25.
+	  fBatchesBetweenDisplays(static_cast<int>(0.03 * iSampleRate / kBatchSize) + 1),
+	  fInLevel(0.0f),
+	  fOutLevel(0.0f),
+	  fLastInMeterFrame(-1),
+	  fLastOutMeterFrame(-1),
 	  fLastRunLightFrame(-1),
 	  fLastRecLightFrame(-1),
 	  fLastUndoLightFrame(-1),
-	  fLastLoopLightFrame(-1) {}
+	  fLastLoopLightFrame(-1) {
+	std::memset(fStepPeaks, 0, sizeof(fStepPeaks));
+	std::memset(fShownInfo, 0, sizeof(fShownInfo));
+}
 
 void CLupo::RenderBatch(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 iDiffCount) {
 	const TJBox_Float64 tempo = JBox_LoadMOMPropertyAsNumber(fTransport, kJBox_TransportTempo);
@@ -98,6 +138,7 @@ void CLupo::RenderBatch(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 
 		JBox_LoadMOMPropertyAsNumber(fCustomProperties, kJBox_CustomPropertiesOnOffBypass));
 	RenderAudio(onOffBypass);
 	StoreLights(onOffBypass == kJBox_EnabledOn);
+	StoreDisplay();
 
 	if (fRunning && !fFollowing) {
 		fOwnPosition += kBatchSize * fTicksPerFrame;
@@ -374,6 +415,7 @@ void CLupo::StartRecording(ESource iSource, int iBars) {
 		return;
 	}
 	fStep = take ? kTakeStep : kOverdubStep;
+	std::memset(fStepPeaks, 0, sizeof(fStepPeaks));
 	fStepLoop = loopIndex;
 	fStepLayer = TakeSpare(loop.fFrames);
 	fRecording = true;
@@ -412,6 +454,7 @@ void CLupo::EndStep() {
 	else if (IsReady(fStepLayer)) {
 		if (fStep == kTakeStep) {
 			loop.fBase = fStepLayer;
+			std::memcpy(loop.fPeaks, fStepPeaks, sizeof(fStepPeaks));
 		}
 		else {
 			if (loop.fMerging >= 0) {
@@ -419,6 +462,12 @@ void CLupo::EndStep() {
 			}
 			loop.fMerging = fStepLayer;
 			loop.fMerged = 0;
+			// Near enough: the loudest of the two, not of their sum.
+			for (int column = 0; column < kColumns; ++column) {
+				if (fStepPeaks[column] > loop.fPeaks[column]) {
+					loop.fPeaks[column] = fStepPeaks[column];
+				}
+			}
 		}
 	}
 	else {
@@ -448,6 +497,7 @@ void CLupo::Undo() {
 	else {
 		Release(fStepLayer);
 		fStepLayer = -1;
+		std::memset(fStepPeaks, 0, sizeof(fStepPeaks));
 		if (fRecording) {
 			fStepLayer = RequestSlot(loop.fFrames);
 			fWriter.Restart();
@@ -517,6 +567,7 @@ void CLupo::Duplicate(int iSource, int iDestination) {
 		copy.fBase = RequestSlot(source.fFrames);
 		copy.fCopyFrom = from;
 		Use(from);
+		std::memcpy(copy.fPeaks, source.fPeaks, sizeof(copy.fPeaks));
 	}
 	fLoops[iDestination] = copy;
 	TJBox_Value values[] = { JBox_MakeNumber(iSource + 1), JBox_MakeNumber(iDestination + 1) };
@@ -697,6 +748,7 @@ void CLupo::Read(int iLoopIndex, TJBox_Float64 iPosition, float& oLeft, float& o
 // on the left alone, comes out on the left alone (docs/adr/0001).
 void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 	if (iOnOffBypass == kJBox_EnabledOff) {
+		StoreMeters(0.0f, 0.0f);
 		return;
 	}
 	TJBox_AudioSample inLeft[kBatchSize] = {};
@@ -716,6 +768,11 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 		if (rightOut) {
 			JBox_SetDSPBufferData(JBox_LoadMOMPropertyByTag(fAudioOutRight, kJBox_AudioOutputBuffer), 0, kBatchSize, inRight);
 		}
+		float peak = 0.0f;
+		for (TJBox_UInt32 i = 0; i < kBatchSize; ++i) {
+			peak = std::fmax(peak, std::fmax(std::fabs(inLeft[i]), std::fabs(inRight[i])));
+		}
+		StoreMeters(peak, peak);
 		return;
 	}
 
@@ -729,7 +786,10 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 	}
 	TJBox_AudioSample outLeft[kBatchSize];
 	TJBox_AudioSample outRight[kBatchSize];
+	float inPeak = 0.0f;
+	float outPeak = 0.0f;
 	for (TJBox_UInt32 i = 0; i < kBatchSize; ++i) {
+		inPeak = std::fmax(inPeak, std::fmax(std::fabs(inLeft[i]), std::fabs(inRight[i])) * inputGain);
 		const TJBox_Float64 position = fPosition + i * fTicksPerFrame;
 		if (static_cast<int>(i) == barStart) {
 			if (fStopAtBar && fRecording) {
@@ -762,6 +822,7 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 		}
 		outLeft[i] = left;
 		outRight[i] = right;
+		outPeak = std::fmax(outPeak, std::fmax(std::fabs(left), std::fabs(right)));
 
 		// Recording comes after playing, so that what is recorded is heard
 		// from the next round on, not twice now.
@@ -780,7 +841,9 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 			}
 			const TJBox_Float64 length = LoopLength(fStepLoop);
 			TJBox_UInt32 frame = LoopClock::FrameAt(LoopClock::PositionInLoop(position, length), length, loop.fFrames);
-			fWriter.Write(fSlots[fStepLayer].fBuffer->Samples(), loop.fFrames, frame, inLeft[i], inRight[i], gain);
+			float* layer = fSlots[fStepLayer].fBuffer->Samples();
+			fWriter.Write(layer, loop.fFrames, frame, inLeft[i], inRight[i], gain);
+			NotePeak(fStepPeaks, loop.fFrames, frame, layer[2 * frame], layer[2 * frame + 1]);
 		}
 	}
 	if (leftOut) {
@@ -788,6 +851,134 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 	}
 	if (rightOut) {
 		JBox_SetDSPBufferData(JBox_LoadMOMPropertyByTag(fAudioOutRight, kJBox_AudioOutputBuffer), 0, kBatchSize, outRight);
+	}
+	StoreMeters(inPeak, outPeak);
+}
+
+// The loudest moment so far in a column of the step's overview.
+void CLupo::NotePeak(unsigned char ioPeaks[], TJBox_UInt32 iFrames, TJBox_UInt32 iFrame, float iLeft, float iRight) {
+	if (iFrames == 0) {
+		return;
+	}
+	const int column = static_cast<int>(static_cast<TJBox_UInt64>(iFrame) * kColumns / iFrames);
+	float level = std::fmax(std::fabs(iLeft), std::fabs(iRight));
+	if (level > 1.0f) {
+		level = 1.0f;
+	}
+	// The square root shows quiet parts better.
+	const unsigned char peak = static_cast<unsigned char>(std::sqrt(level) * kPeakTop + 0.5f);
+	if (column < kColumns && peak > ioPeaks[column]) {
+		ioPeaks[column] = peak;
+	}
+}
+
+// Each meter lights as many lights as its level reaches, and falls back
+// slowly.
+void CLupo::StoreMeters(float iIn, float iOut) {
+	const float fall = std::pow(10.0f, -kMeterFall / 20.0f * kBatchSize / static_cast<float>(fSampleRate));
+	fInLevel = std::fmax(iIn, fInLevel * fall);
+	fOutLevel = std::fmax(iOut, fOutLevel * fall);
+	const float levels[2] = { fInLevel, fOutLevel };
+	int* shown[2] = { &fLastInMeterFrame, &fLastOutMeterFrame };
+	const TJBox_Tag tags[2] = { kInMeterFrameTag, kOutMeterFrameTag };
+	for (int meter = 0; meter < 2; ++meter) {
+		const float dB = levels[meter] > 1e-6f ? 20.0f * std::log10(levels[meter]) : -120.0f;
+		int lit = 0;
+		while (lit < kMeterLights && dB >= kMeterLevels[lit]) {
+			++lit;
+		}
+		if (lit != *shown[meter]) {
+			JBox_StoreMOMPropertyAsNumber(fCustomProperties, tags[meter], lit);
+			*shown[meter] = lit;
+		}
+	}
+}
+
+// What the display shows of the selected loop (motherboard_def.lua): its
+// number, bars, state and whether its step can be undone; the overviews of
+// what it keeps and of the step's layer; how long it lasts now; and where
+// it plays.
+void CLupo::StoreDisplay() {
+	if (++fBatchesSinceDisplay < fBatchesBetweenDisplays) {
+		return;
+	}
+	fBatchesSinceDisplay = 0;
+	const int loopIndex = fSelection.Selected();
+	const bool empty = loopIndex < 0 || IsEmpty(loopIndex);
+	const SLoop* loop = loopIndex >= 0 ? &fLoops[loopIndex] : nullptr;
+
+	char info[32];
+	int at = 0;
+	AppendNumber(loopIndex + 1, info, at);
+	info[at++] = ';';
+	AppendNumber(loop != nullptr && !empty ? loop->fBars : 0, info, at);
+	info[at++] = ';';
+	char state = 'P';
+	if (loopIndex < 0) {
+		state = 'N';
+	}
+	else if (fRecording && fStepLoop == loopIndex) {
+		state = fStep == kTakeStep ? 'T' : 'O';
+	}
+	else if ((fArmed || fStartAtBar) && !fRecording) {
+		state = 'A';
+	}
+	else if (empty) {
+		state = 'E';
+	}
+	else if (!fRunning) {
+		state = 'S';
+	}
+	info[at++] = state;
+	info[at++] = ';';
+	info[at++] = fStep != kNoStep && fStepLoop == loopIndex ? 'U' : '-';
+	info[at] = 0;
+	if (std::strcmp(info, fShownInfo) != 0) {
+		JBox_SetRTStringData(fDisplayInfo, static_cast<TJBox_SizeT>(at), reinterpret_cast<const TJBox_UInt8*>(info));
+		std::memcpy(fShownInfo, info, at + 1);
+	}
+
+	char kept[kColumns];
+	const int keptLength = empty ? 0 : kColumns;
+	for (int column = 0; column < keptLength; ++column) {
+		kept[column] = static_cast<char>('0' + loop->fPeaks[column]);
+	}
+	if (keptLength != fShownKeptLength || std::memcmp(kept, fShownKept, keptLength) != 0) {
+		JBox_SetRTStringData(fDisplayKept, static_cast<TJBox_SizeT>(keptLength), reinterpret_cast<const TJBox_UInt8*>(kept));
+		std::memcpy(fShownKept, kept, keptLength);
+		fShownKeptLength = keptLength;
+	}
+
+	char step[kColumns];
+	const bool layered = (fStep == kTakeStep || fStep == kOverdubStep) && fStepLoop == loopIndex && loopIndex >= 0;
+	const int stepLength = layered ? kColumns : 0;
+	for (int column = 0; column < stepLength; ++column) {
+		step[column] = static_cast<char>('0' + fStepPeaks[column]);
+	}
+	if (stepLength != fShownStepLength || std::memcmp(step, fShownStep, stepLength) != 0) {
+		JBox_SetRTStringData(fDisplayStep, static_cast<TJBox_SizeT>(stepLength), reinterpret_cast<const TJBox_UInt8*>(step));
+		std::memcpy(fShownStep, step, stepLength);
+		fShownStepLength = stepLength;
+	}
+
+	const TJBox_Float64 length = empty ? 0.0 : LoopLength(loopIndex);
+	const long long duration = length > 0.0 && fTicksPerFrame > 0.0
+		? static_cast<long long>(length / fTicksPerFrame / fSampleRate * 1e6) : 0;
+	if (duration != fShownDuration) {
+		char digits[24];
+		int count = 0;
+		AppendNumber(duration, digits, count);
+		JBox_SetRTStringData(fDisplayDuration, static_cast<TJBox_SizeT>(count), reinterpret_cast<const TJBox_UInt8*>(digits));
+		fShownDuration = duration;
+	}
+
+	int position = 0;
+	if (fRunning && length > 0.0) {
+		position = 1 + static_cast<int>(LoopClock::PositionInLoop(fPosition, length) / length * (kLastPosition - 1));
+	}
+	if (position != fShownPosition) {
+		JBox_StoreMOMPropertyAsNumber(fCustomProperties, kDisplayPositionTag, position);
+		fShownPosition = position;
 	}
 }
 

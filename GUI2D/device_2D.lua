@@ -38,10 +38,15 @@ front = {
 	UndoClick = click(UNDO_LEFT, BUTTON_TOP),
 	LoopLights = { offset = { LOOP_LEFT, LOOP_TOP }, { path = "Button_Loop_9frames", frames = 9 } },
 	Display = { offset = DISPLAY_OFFSET, { path = "Big_Display_1frame" } },
-	Logo = { offset = { 3125, 29 }, { path = "Logo_Lupo_1frame" } },
 	InputLevel = { offset = { 80, 560 }, { path = "Knob_63frames", frames = 63 } },
 	LoopLevel = { offset = { 80, 1220 }, { path = "Knob_63frames", frames = 63 } },
 	Thru = { offset = { 3470, 920 }, { path = "Button_Thru_2frames", frames = 2 } },
+	DisplayArea = { offset = DISPLAY_OFFSET, { size = { 2810, 1495 } } },
+	-- The playhead is drawn into a display of its own on top, so that
+	-- moving it does not draw the waveform again.
+	PlayheadArea = { offset = DISPLAY_OFFSET, { size = { 2810, 1495 } } },
+	InMeter = { offset = { 422, 568 }, { path = "Meter_13frames", frames = 13 } },
+	OutMeter = { offset = { 422, 1228 }, { path = "Meter_13frames", frames = 13 } },
 }
 for loop = 1, 8 do
 	front["LoopClick" .. loop] = {

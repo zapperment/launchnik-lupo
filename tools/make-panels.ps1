@@ -1,5 +1,5 @@
 # Draws Lupo's stand-in panel graphics into GUI2D: the front and back
-# panels, folded and unfolded, and the transparent click areas. They only
+# panels, folded and unfolded, the meters and the transparent click areas. They only
 # have to do until the real artwork is ready; the buttons, knobs, jacks and
 # routing icons are copies of Rec'n'Run's and the SDK's (see GUI2D).
 #
@@ -65,6 +65,9 @@ Draw-Text $g "LOOP" 44 $muted 2653 236
 Draw-Text $g "INPUT" 56 $ink 240 470
 Draw-Text $g "LOOP LEVEL" 56 $ink 240 1130
 Draw-Text $g "THRU" 56 $ink 3530 830
+# A plain stand-in for the logo, until the real one is drawn.
+Draw-Text $g "LUPO" 170 $red 3370 20
+Draw-Text $g "LAUNCHNIK" 44 $muted 3370 225
 Save-Canvas $bmp $g "Panel_Front_6U.png"
 
 # Folded front, 1/3 U high like every folded panel.
@@ -108,3 +111,20 @@ foreach ($spec in @(@("Click_Button_2frames.png", 210, 215), @("Click_Loop_2fram
 	$g.Clear([System.Drawing.Color]::Transparent)
 	Save-Canvas $bmp $g $spec[0]
 }
+
+# A meter, thin, beside its knob: twelve lights from the bottom up, green, then yellow, red for
+# clipping; frame n has n lit (Lupo.cpp, kMeterLevels).
+$lights = 12; $lw = 36; $lh = 18; $gap = 8; $fh = $lights * ($lh + $gap) - $gap
+$c = New-Canvas $lw ($fh * ($lights + 1)); $bmp = $c[0]; $g = $c[1]
+$g.Clear([System.Drawing.Color]::Transparent)
+for ($frame = 0; $frame -le $lights; $frame++) {
+	for ($light = 0; $light -lt $lights; $light++) {
+		if ($light -ge 11) { $on = Color 255 60 45; $off = Color 70 24 20 }
+		elseif ($light -ge 9) { $on = Color 250 205 40; $off = Color 62 54 18 }
+		else { $on = Color 80 235 95; $off = Color 22 56 28 }
+		$brush = New-Object System.Drawing.SolidBrush ($(if ($light -lt $frame) { $on } else { $off }))
+		$y = $frame * $fh + ($lights - 1 - $light) * ($lh + $gap)
+		$g.FillRectangle($brush, 0, $y, $lw, $lh); $brush.Dispose()
+	}
+}
+Save-Canvas $bmp $g "Meter_13frames.png"

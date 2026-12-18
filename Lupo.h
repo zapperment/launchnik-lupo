@@ -25,6 +25,12 @@
 // and are given back when no one does.
 class CLupo {
 public:
+	// The display's overview of a loop: this many columns, each the loudest
+	// moment in it as a character from '0' (silence) to '0' + kPeakTop
+	// (docs/adr/0004).
+	static const int kColumns = 400;
+	static const int kPeakTop = 63;
+
 	explicit CLupo(TJBox_Float64 iSampleRate);
 
 	void RenderBatch(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 iDiffCount);
@@ -62,6 +68,8 @@ private:
 		// Frames played, at the tempo the take was recorded at, and bars.
 		TJBox_UInt32 fFrames = 0;
 		int fBars = 0;
+		// The display's overview of what it keeps.
+		unsigned char fPeaks[kColumns] = {};
 	};
 
 	enum EStep {
@@ -86,6 +94,9 @@ private:
 	void Merge();
 	void RenderAudio(TJBox_Int32 iOnOffBypass);
 	void StoreLights(bool iActive);
+	void StoreDisplay();
+	void StoreMeters(float iIn, float iOut);
+	void NotePeak(unsigned char ioPeaks[], TJBox_UInt32 iFrames, TJBox_UInt32 iFrame, float iLeft, float iRight);
 
 	int RequestSlot(TJBox_UInt32 iFrames);
 	void Use(int iSlot);
@@ -183,6 +194,33 @@ private:
 	int fFadingLoop;
 	TJBox_Float64 fFadingPosition;
 	TJBox_UInt32 fFadingLeft;
+
+	// The overview of the step's layer, while it is a take or an overdub.
+	unsigned char fStepPeaks[kColumns];
+
+	// The display's strings (motherboard_def.lua), what was written to them
+	// last, and batches since then: the host takes at most one write every
+	// 25 ms.
+	TJBox_PropertyRef fDisplayInfo;
+	TJBox_PropertyRef fDisplayKept;
+	TJBox_PropertyRef fDisplayStep;
+	TJBox_PropertyRef fDisplayDuration;
+	char fShownInfo[32];
+	char fShownKept[kColumns];
+	char fShownStep[kColumns];
+	int fShownKeptLength;
+	int fShownStepLength;
+	long long fShownDuration;
+	int fShownPosition;
+	int fBatchesSinceDisplay;
+	int fBatchesBetweenDisplays;
+
+	// The meters: the loudest of the input (as recorded) and of the
+	// output, falling back slowly, and the frames shown.
+	float fInLevel;
+	float fOutLevel;
+	int fLastInMeterFrame;
+	int fLastOutMeterFrame;
 
 	int fLastRunLightFrame;
 	int fLastRecLightFrame;

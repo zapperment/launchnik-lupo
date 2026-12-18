@@ -14,6 +14,8 @@ format_version = "4.0"
 --   film strip frame of the REC button:    22
 --   film strip frame of the UNDO button:   23
 --   film strip frame of the loop buttons:  24
+--   film strip frames of the meters:      25 (input), 26 (output)
+--   where the display's playhead is:       27
 --   memory slots 1 to 12:                  31 to 42
 --   requests for memory slots 1 to 12:     51 to 62
 
@@ -87,6 +89,13 @@ end
 -- recording fit with room to spare.
 local rtc_properties = {
 	instance = jbox.native_object{},
+	-- Where the display draws the playhead; only the display touches it,
+	-- which a native object bound to a custom display must say (see
+	-- Playhead.h).
+	playhead = jbox.native_object{
+		default = { "Playhead", {} },
+		access = "panel-only",
+	},
 }
 local rt_properties = {
 	-- 0 not running, 1 running, 2 inactive (while the device is off or
@@ -98,6 +107,26 @@ local rt_properties = {
 	undo_light_frame = frame(23, "text_undo_light_frame", 3),
 	-- 0 when no loop is selected, else 1 to 8 for the selected one.
 	loop_light_frame = frame(24, "text_loop_light_frame", 9),
+	-- Lights lit on the input meter (what is recorded) and the output meter.
+	in_meter_frame = frame(25, "text_in_meter_frame", 13),
+	out_meter_frame = frame(26, "text_out_meter_frame", 13),
+	-- Where the display's playhead is: 0 while the device is not running or
+	-- the selected loop is empty, otherwise 1 at the loop's start to 4096 at
+	-- its end.
+	display_position = frame(27, "text_display_position", 4097),
+	-- What the display shows of the selected loop (docs/adr/0004): its
+	-- number, bars, state and whether its step can be undone, as
+	-- "loop;bars;state;undo" (state: N no loop selected, E empty, P playing,
+	-- S stopped, A armed or waiting for the next bar, T recording a take,
+	-- O recording an overdub; undo: U or -).
+	display_info = jbox.string{ max_size = 32 },
+	-- Overviews of what the loop keeps and of the step's layer, while that
+	-- is on this loop: 400 characters, '0' silent to 'o' loudest, or none.
+	display_kept = jbox.string{ max_size = 400 },
+	display_step = jbox.string{ max_size = 400 },
+	-- How long the loop lasts at the current tempo, in microseconds as
+	-- digits, so that the playhead moves on between reports.
+	display_duration = jbox.string{ max_size = 24 },
 }
 for slot = 1, 12 do
 	rtc_properties["buffer_" .. slot] = jbox.native_object{ property_tag = 30 + slot }
