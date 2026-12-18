@@ -14,6 +14,7 @@ texts = {
 	["text_run"] = "Run",
 	["text_rec"] = "Rec",
 	["text_undo"] = "Undo",
+	["text_buffer_request"] = "Loop Memory",
 	["text_loop_1"] = "Loop 1",
 	["text_loop_2"] = "Loop 2",
 	["text_loop_3"] = "Loop 3",

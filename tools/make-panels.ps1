@@ -61,8 +61,6 @@ $muted = Color 140 148 154
 # Front, 6 U.
 $c = New-Canvas 3770 2070; $bmp = $c[0]; $g = $c[1]
 Fill-Panel $g 3770 2070 (Color 40 43 46) (Color 24 26 28)
-Draw-Text $g "LUPO" 190 $red 3420 20
-Draw-Text $g "LAUNCHNIK" 46 $muted 3420 235
 Draw-Text $g "LOOP" 44 $muted 2653 236
 Draw-Text $g "INPUT" 56 $ink 240 470
 Draw-Text $g "LOOP LEVEL" 56 $ink 240 1130

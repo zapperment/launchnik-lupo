@@ -38,6 +38,7 @@ front = {
 	UndoClick = click(UNDO_LEFT, BUTTON_TOP),
 	LoopLights = { offset = { LOOP_LEFT, LOOP_TOP }, { path = "Button_Loop_9frames", frames = 9 } },
 	Display = { offset = DISPLAY_OFFSET, { path = "Big_Display_1frame" } },
+	Logo = { offset = { 3125, 29 }, { path = "Logo_Lupo_1frame" } },
 	InputLevel = { offset = { 80, 560 }, { path = "Knob_63frames", frames = 63 } },
 	LoopLevel = { offset = { 80, 1220 }, { path = "Knob_63frames", frames = 63 } },
 	Thru = { offset = { 3470, 920 }, { path = "Button_Thru_2frames", frames = 2 } },

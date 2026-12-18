@@ -14,6 +14,8 @@ format_version = "4.0"
 --   film strip frame of the REC button:    22
 --   film strip frame of the UNDO button:   23
 --   film strip frame of the loop buttons:  24
+--   memory slots 1 to 12:                  31 to 42
+--   requests for memory slots 1 to 12:     51 to 62
 
 -- A level knob: 0 to 1, where 0.7 is 0 dB, on an x^3 curve, as on Reason's
 -- own devices.
@@ -78,28 +80,41 @@ local function frame(tag, name, frames)
 	}
 end
 
+-- Memory for loops: twelve slots, each a native object the realtime
+-- controller makes when the realtime code writes the slot's request
+-- (docs/adr/0002 and realtime_controller.lua). Eight loops, the step's
+-- layer, one being merged into its loop, and one asked for ahead of a
+-- recording fit with room to spare.
+local rtc_properties = {
+	instance = jbox.native_object{},
+}
+local rt_properties = {
+	-- 0 not running, 1 running, 2 inactive (while the device is off or
+	-- bypassed).
+	run_light_frame = frame(21, "text_run_light_frame", 3),
+	-- 0 not recording, 1 recording, 2 inactive.
+	rec_light_frame = frame(22, "text_rec_light_frame", 3),
+	-- 0 a step to undo, 2 inactive (no step to undo).
+	undo_light_frame = frame(23, "text_undo_light_frame", 3),
+	-- 0 when no loop is selected, else 1 to 8 for the selected one.
+	loop_light_frame = frame(24, "text_loop_light_frame", 9),
+}
+for slot = 1, 12 do
+	rtc_properties["buffer_" .. slot] = jbox.native_object{ property_tag = 30 + slot }
+	-- Serial times 4096 plus 4096-frame blocks: as many steps as a number
+	-- may have.
+	rt_properties["buffer_" .. slot .. "_request"] = frame(50 + slot, "text_buffer_request", 4194304)
+end
+
 custom_properties = jbox.property_set{
 	document_owner = {
 		properties = document_properties,
 	},
 	rtc_owner = {
-		properties = {
-			instance = jbox.native_object{},
-		},
+		properties = rtc_properties,
 	},
 	rt_owner = {
-		properties = {
-			-- 0 not running, 1 running, 2 inactive (while the device is off
-			-- or bypassed).
-			run_light_frame = frame(21, "text_run_light_frame", 3),
-			-- 0 not recording, 1 recording, 2 inactive.
-			rec_light_frame = frame(22, "text_rec_light_frame", 3),
-			-- 0 a step to undo, 1 lit just after an undo, 2 inactive (no
-			-- step to undo).
-			undo_light_frame = frame(23, "text_undo_light_frame", 3),
-			-- 0 when no loop is selected, else 1 to 8 for the selected one.
-			loop_light_frame = frame(24, "text_loop_light_frame", 9),
-		},
+		properties = rt_properties,
 	},
 }
 

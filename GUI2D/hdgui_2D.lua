@@ -16,6 +16,7 @@ local front_widgets = {
 	jbox.momentary_button{ graphics = { node = "UndoClick" }, value = "/custom_properties/undo_held" },
 	jbox.sequence_meter{ graphics = { node = "LoopLights" }, value = "/custom_properties/loop_light_frame" },
 	jbox.static_decoration{ graphics = { node = "Display" } },
+	jbox.static_decoration{ graphics = { node = "Logo" } },
 	jbox.analog_knob{ graphics = { node = "InputLevel" }, value = "/custom_properties/input_level" },
 	jbox.analog_knob{ graphics = { node = "LoopLevel" }, value = "/custom_properties/loop_level" },
 	jbox.toggle_button{ graphics = { node = "Thru" }, value = "/custom_properties/thru" },

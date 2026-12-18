@@ -1,5 +1,6 @@
 #include <cstring>
 #include "Jukebox.h"
+#include "LoopBuffer.h"
 #include "Lupo.h"
 
 void* JBox_Export_CreateNativeObject(const char iOperation[], const TJBox_Value iParams[], TJBox_UInt32 iCount) {
@@ -7,6 +8,12 @@ void* JBox_Export_CreateNativeObject(const char iOperation[], const TJBox_Value 
 		// iParams[0] is the sample rate, passed by init_instance in
 		// realtime_controller.lua.
 		return new CLupo(JBox_GetNumber(iParams[0]));
+	}
+	if (std::strcmp(iOperation, "Buffer") == 0 && iCount >= 2) {
+		// iParams are the frames and the request's serial, passed by
+		// make_buffer in realtime_controller.lua.
+		return MakeLoopBuffer(static_cast<TJBox_UInt32>(JBox_GetNumber(iParams[0])),
+			static_cast<TJBox_UInt32>(JBox_GetNumber(iParams[1])));
 	}
 	return nullptr;
 }
