@@ -1,0 +1,16 @@
+#!/bin/sh
+# Builds and runs the tests of what can be tested without Reason: reading
+# the control input and which loop is selected. PolyCV.h needs the SDK's
+# JukeboxTypes.h: set JUKEBOX_SDK_DIR if the repository is not in the SDK's
+# Examples folder, and CXX to use another compiler than clang++, and CXXFLAGS for flags it needs
+# (on Windows with the SDK's clang 15 and a newer MSVC library,
+# -D_CRT_USE_BUILTIN_OFFSETOF -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH).
+set -e
+cd "$(dirname "$0")"
+SDK="${JUKEBOX_SDK_DIR:-../../..}"
+CXX="${CXX:-clang++}"
+mkdir -p build
+"$CXX" $CXXFLAGS -std=c++17 -Wall -Wextra -I"$SDK/API" -o build/ControlInputTest ControlInputTest.cpp ../ControlInput.cpp ../PolyCV.cpp
+"$CXX" $CXXFLAGS -std=c++17 -Wall -Wextra -o build/LoopSelectionTest LoopSelectionTest.cpp ../LoopSelection.cpp
+./build/ControlInputTest
+./build/LoopSelectionTest

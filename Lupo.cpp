@@ -26,29 +26,33 @@ bool IsConnected(TJBox_ObjectRef iSocket, TJBox_Tag iTag) {
 
 CLupo::CLupo(TJBox_Float64 iSampleRate)
 	: fSampleRate(iSampleRate),
+	  fBatches(0),
 	  fCustomProperties(JBox_GetMotherboardObjectRef("/custom_properties")),
 	  fTransport(JBox_GetMotherboardObjectRef("/transport")),
 	  fAudioInLeft(JBox_GetMotherboardObjectRef("/audio_inputs/left")),
 	  fAudioInRight(JBox_GetMotherboardObjectRef("/audio_inputs/right")),
 	  fAudioOutLeft(JBox_GetMotherboardObjectRef("/audio_outputs/left")),
 	  fAudioOutRight(JBox_GetMotherboardObjectRef("/audio_outputs/right")),
+	  fControlIn(JBox_GetMotherboardObjectRef("/cv_inputs/control")),
+	  fLoopIn(JBox_GetMotherboardObjectRef("/cv_inputs/loop")),
 	  fRunning(false),
 	  fRec(false),
-	  fSelectedLoop(1),
+	  fArmed(false),
 	  fLastRunLightFrame(-1),
 	  fLastRecLightFrame(-1),
 	  fLastUndoLightFrame(-1),
 	  fLastLoopLightFrame(-1) {}
 
 void CLupo::RenderBatch(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 iDiffCount) {
-	HandleDiffs(iPropertyDiffs, iDiffCount);
+	HandleInputs(HandleDiffs(iPropertyDiffs, iDiffCount));
 	TJBox_Int32 onOffBypass = static_cast<TJBox_Int32>(
 		JBox_LoadMOMPropertyAsNumber(fCustomProperties, kJBox_CustomPropertiesOnOffBypass));
 	RenderAudio(onOffBypass);
 	StoreLights(onOffBypass == kJBox_EnabledOn);
 }
 
-void CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 iDiffCount) {
+int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 iDiffCount) {
+	int clicked = -1;
 	bool playing = JBox_GetBoolean(JBox_LoadMOMPropertyByTag(fTransport, kJBox_TransportPlaying));
 	for (TJBox_UInt32 i = 0; i < iDiffCount; ++i) {
 		const TJBox_PropertyDiff& diff = iPropertyDiffs[i];
@@ -72,8 +76,55 @@ void CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 
 			fRec = !fRec;
 		}
 		else if (diff.fPropertyTag >= kLoopHeldTag && diff.fPropertyTag < kLoopHeldTag + 8) {
-			fSelectedLoop = static_cast<int>(diff.fPropertyTag - kLoopHeldTag) + 1;
+			clicked = static_cast<int>(diff.fPropertyTag - kLoopHeldTag);
 		}
+	}
+	return clicked;
+}
+
+// The loop input and the control input, once a batch. What Launchnik's
+// messages will do to the loops is only traced for now.
+void CLupo::HandleInputs(int iClicked) {
+	bool loopIn = JBox_GetBoolean(JBox_LoadMOMPropertyByTag(fLoopIn, kJBox_CVInputConnected));
+	double loopValue = loopIn ? JBox_LoadMOMPropertyAsNumber(fLoopIn, kJBox_CVInputValue) : 0.0;
+	if (fSelection.Update(iClicked, loopIn, loopValue)) {
+		TJBox_Value values[] = { JBox_MakeNumber(fSelection.Selected() + 1) };
+		JBOX_TRACEVALUES("Lupo: selected loop ^0", values, 1);
+	}
+
+	bool controlIn = JBox_GetBoolean(JBox_LoadMOMPropertyByTag(fControlIn, kJBox_CVInputConnected));
+	float controlValue = controlIn ? static_cast<float>(JBox_LoadMOMPropertyAsNumber(fControlIn, kJBox_CVInputValue)) : 0.0f;
+	fControl.Receive(controlIn, controlValue);
+	switch (fControl.RecordMessage()) {
+	case CControlInput::kRecordArmed: {
+		fArmed = true;
+		TJBox_Value values[] = { JBox_MakeNumber(fControl.RecordBars()) };
+		JBOX_TRACEVALUES("Lupo: record armed, ^0 bars", values, 1);
+		break;
+	}
+	case CControlInput::kRecord:
+		fArmed = false;
+		fRec = true;
+		JBOX_TRACE("Lupo: record");
+		break;
+	case CControlInput::kRecordStop:
+		fArmed = false;
+		fRec = false;
+		JBOX_TRACE("Lupo: record stop");
+		break;
+	default:
+		break;
+	}
+	if (fControl.LoopToClear() >= 0) {
+		TJBox_Value values[] = { JBox_MakeNumber(fControl.LoopToClear() + 1) };
+		JBOX_TRACEVALUES("Lupo: clear loop ^0", values, 1);
+	}
+	if (fControl.DuplicateSource() >= 0) {
+		TJBox_Value values[] = { JBox_MakeNumber(fControl.DuplicateSource() + 1), JBox_MakeNumber(fControl.DuplicateDestination() + 1) };
+		JBOX_TRACEVALUES("Lupo: duplicate loop ^0 onto loop ^1", values, 2);
+	}
+	if (fControl.UndoRequested()) {
+		JBOX_TRACE("Lupo: undo");
 	}
 }
 
@@ -101,9 +152,13 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 // The buttons look inactive while the device is off or bypassed.
 void CLupo::StoreLights(bool iActive) {
 	int run = iActive ? (fRunning ? 1 : 0) : 2;
-	int rec = iActive ? (fRec ? 1 : 0) : 2;
+	// REC flashes while armed, changing every quarter of a second.
+	++fBatches;
+	const TJBox_UInt64 quarter = static_cast<TJBox_UInt64>(fSampleRate / 4 / kBatchSize) + 1;
+	bool flash = (fBatches / quarter) % 2 == 0;
+	int rec = iActive ? ((fRec || (fArmed && flash)) ? 1 : 0) : 2;
 	int undo = 2;
-	int loop = fSelectedLoop;
+	int loop = fSelection.Selected() + 1;
 	if (run != fLastRunLightFrame) {
 		JBox_StoreMOMPropertyAsNumber(fCustomProperties, kRunLightFrameTag, run);
 		fLastRunLightFrame = run;
