@@ -59,9 +59,9 @@ CLupo::CLupo(TJBox_Float64 iSampleRate)
 	  fPosition(0.0),
 	  fOwnPosition(0.0),
 	  fPreviousPosition(0.0),
+	  fStep(kNoStep),
 	  fStepLoop(-1),
 	  fStepLayer(-1),
-	  fStepTake(false),
 	  fSpare(-1),
 	  fRecording(false),
 	  fSource(kNoSource),
@@ -153,8 +153,7 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 	return clicked;
 }
 
-// The loop input and the control input, once a batch. Clear and duplicate
-// are only traced for now.
+// The loop input and the control input, once a batch.
 void CLupo::HandleInputs(int iClicked) {
 	bool loopIn = JBox_GetBoolean(JBox_LoadMOMPropertyByTag(fLoopIn, kJBox_CVInputConnected));
 	double loopValue = loopIn ? JBox_LoadMOMPropertyAsNumber(fLoopIn, kJBox_CVInputValue) : 0.0;
@@ -196,12 +195,11 @@ void CLupo::HandleInputs(int iClicked) {
 	default:
 		break;
 	}
-	if (fControl.LoopToClear() >= 0) {
-		Trace("Lupo: clear loop ^0 (not yet)", fControl.LoopToClear() + 1);
-	}
 	if (fControl.DuplicateSource() >= 0) {
-		TJBox_Value values[] = { JBox_MakeNumber(fControl.DuplicateSource() + 1), JBox_MakeNumber(fControl.DuplicateDestination() + 1) };
-		JBOX_TRACEVALUES("Lupo: duplicate loop ^0 onto loop ^1 (not yet)", values, 2);
+		Duplicate(fControl.DuplicateSource(), fControl.DuplicateDestination());
+	}
+	if (fControl.LoopToClear() >= 0) {
+		Clear(fControl.LoopToClear());
 	}
 }
 
@@ -223,6 +221,7 @@ void CLupo::UpdateSlots() {
 			continue;
 		}
 		if (buffer->fFrames < each.fCapacity) {
+			// Out of memory: whatever was to use it does without.
 			Trace("Lupo: no memory for ^0 frames", static_cast<int>(each.fCapacity));
 			FreeSlot(slot);
 			if (fStepLayer == slot) {
@@ -230,6 +229,13 @@ void CLupo::UpdateSlots() {
 			}
 			if (fSpare == slot) {
 				fSpare = -1;
+			}
+			for (SLoop& loop : fLoops) {
+				if (loop.fBase == slot) {
+					loop.fBase = -1;
+					ReleaseLoop(loop);
+					loop = SLoop();
+				}
 			}
 			continue;
 		}
@@ -254,6 +260,7 @@ int CLupo::RequestSlot(TJBox_UInt32 iFrames) {
 		}
 		each.fSerial = (each.fSerial + 1) % kSerials;
 		each.fCapacity = blocks * kBlockFrames;
+		each.fUsers = 1;
 		each.fState = kRequested;
 		each.fBuffer = nullptr;
 		JBox_StoreMOMPropertyAsNumber(fCustomProperties, kBufferRequestTag + slot,
@@ -264,6 +271,22 @@ int CLupo::RequestSlot(TJBox_UInt32 iFrames) {
 	return -1;
 }
 
+void CLupo::Use(int iSlot) {
+	if (iSlot >= 0) {
+		++fSlots[iSlot].fUsers;
+	}
+}
+
+// One user less; the memory goes back once no one uses it.
+void CLupo::Release(int iSlot) {
+	if (iSlot < 0 || fSlots[iSlot].fState == kFree) {
+		return;
+	}
+	if (--fSlots[iSlot].fUsers <= 0) {
+		FreeSlot(iSlot);
+	}
+}
+
 void CLupo::FreeSlot(int iSlot) {
 	if (iSlot < 0) {
 		return;
@@ -271,10 +294,17 @@ void CLupo::FreeSlot(int iSlot) {
 	SSlot& slot = fSlots[iSlot];
 	slot.fSerial = (slot.fSerial + 1) % kSerials;
 	slot.fState = kFree;
+	slot.fUsers = 0;
 	slot.fCapacity = 0;
 	slot.fBuffer = nullptr;
 	JBox_StoreMOMPropertyAsNumber(fCustomProperties, kBufferRequestTag + iSlot,
 		static_cast<TJBox_Float64>(slot.fSerial * kBlockFrames));
+}
+
+void CLupo::ReleaseLoop(SLoop& ioLoop) {
+	Release(ioLoop.fBase);
+	Release(ioLoop.fMerging);
+	Release(ioLoop.fCopyFrom);
 }
 
 bool CLupo::IsReady(int iSlot) const {
@@ -294,7 +324,7 @@ void CLupo::AskForSpare(int iBars) {
 	if (fSpare >= 0 && fSlots[fSpare].fCapacity >= frames) {
 		return;
 	}
-	FreeSlot(fSpare);
+	Release(fSpare);
 	fSpare = RequestSlot(frames);
 }
 
@@ -304,7 +334,7 @@ int CLupo::TakeSpare(TJBox_UInt32 iFrames) {
 		fSpare = -1;
 		return slot;
 	}
-	FreeSlot(fSpare);
+	Release(fSpare);
 	fSpare = -1;
 	return RequestSlot(iFrames);
 }
@@ -312,7 +342,8 @@ int CLupo::TakeSpare(TJBox_UInt32 iFrames) {
 // A loop is empty until a take starts in it.
 bool CLupo::IsEmpty(int iLoop) const {
 	const SLoop& loop = fLoops[iLoop];
-	return loop.fBase < 0 && loop.fMerging < 0 && fStepLoop != iLoop;
+	return loop.fBase < 0 && loop.fMerging < 0 && loop.fCopyFrom < 0 &&
+		!(fStep == kTakeStep && fStepLoop == iLoop);
 }
 
 TJBox_Float64 CLupo::LoopLength(int iLoop) const {
@@ -342,8 +373,8 @@ void CLupo::StartRecording(ESource iSource, int iBars) {
 	if (loop.fFrames == 0) {
 		return;
 	}
+	fStep = take ? kTakeStep : kOverdubStep;
 	fStepLoop = loopIndex;
-	fStepTake = take;
 	fStepLayer = TakeSpare(loop.fFrames);
 	fRecording = true;
 	fSource = iSource;
@@ -365,16 +396,21 @@ void CLupo::StopRecording(bool iFadeOut) {
 	JBOX_TRACE("Lupo: recording stops");
 }
 
-// The step is kept: a take's layer becomes its loop, and an overdub's is
-// added to its loop from now on, a piece per batch.
+// The step is kept: a take's layer becomes its loop, an overdub's is added
+// to its loop from now on, a piece per batch, and what a clear or a
+// duplicate replaced is let go of.
 void CLupo::EndStep() {
 	fFadeOut = 0;
-	if (fStepLoop < 0) {
+	if (fStep == kNoStep) {
 		return;
 	}
 	SLoop& loop = fLoops[fStepLoop];
-	if (IsReady(fStepLayer)) {
-		if (fStepTake) {
+	if (fStep == kClearStep || fStep == kDuplicateStep) {
+		ReleaseLoop(fStepBefore);
+		fStepBefore = SLoop();
+	}
+	else if (IsReady(fStepLayer)) {
+		if (fStep == kTakeStep) {
 			loop.fBase = fStepLayer;
 		}
 		else {
@@ -387,44 +423,111 @@ void CLupo::EndStep() {
 	}
 	else {
 		// Its memory never came: nothing was recorded.
-		FreeSlot(fStepLayer);
-		if (fStepTake) {
-			loop.fFrames = 0;
-			loop.fBars = 0;
+		Release(fStepLayer);
+		if (fStep == kTakeStep) {
+			loop = SLoop();
 		}
 	}
+	fStep = kNoStep;
 	fStepLoop = -1;
 	fStepLayer = -1;
-	fStepTake = false;
 }
 
 // Takes back the step. While recording, what it has recorded so far goes,
 // and recording carries on (GLOSSARY.md, UNDO).
 void CLupo::Undo() {
-	if (fStepLoop < 0) {
+	if (fStep == kNoStep) {
 		return;
 	}
 	SLoop& loop = fLoops[fStepLoop];
-	FreeSlot(fStepLayer);
-	fStepLayer = -1;
-	if (fRecording) {
-		fStepLayer = RequestSlot(loop.fFrames);
-		fWriter.Restart();
-		fFadeIn = 0;
-		Trace("Lupo: undo, recording carries on in loop ^0", fStepLoop + 1);
-		return;
+	if (fStep == kClearStep || fStep == kDuplicateStep) {
+		ReleaseLoop(loop);
+		loop = fStepBefore;
+		fStepBefore = SLoop();
 	}
-	if (fStepTake) {
-		loop.fFrames = 0;
-		loop.fBars = 0;
+	else {
+		Release(fStepLayer);
+		fStepLayer = -1;
+		if (fRecording) {
+			fStepLayer = RequestSlot(loop.fFrames);
+			fWriter.Restart();
+			fFadeIn = 0;
+			Trace("Lupo: undo, recording carries on in loop ^0", fStepLoop + 1);
+			return;
+		}
+		if (fStep == kTakeStep) {
+			loop = SLoop();
+		}
 	}
 	Trace("Lupo: undo in loop ^0", fStepLoop + 1);
+	fStep = kNoStep;
 	fStepLoop = -1;
-	fStepTake = false;
 	fFadeOut = 0;
 }
 
+// Empties a loop, as a step: it keeps its memory until the step is no
+// longer the step. Recording stops first.
+void CLupo::Clear(int iLoop) {
+	if (fRecording) {
+		StopRecording(false);
+	}
+	EndStep();
+	if (IsEmpty(iLoop)) {
+		return;
+	}
+	fStep = kClearStep;
+	fStepLoop = iLoop;
+	fStepBefore = fLoops[iLoop];
+	fLoops[iLoop] = SLoop();
+	Trace("Lupo: clear loop ^0", iLoop + 1);
+}
+
+// Makes iDestination an exact copy of iSource, as a step: the destination
+// keeps what it held until the step is no longer the step. Recording stops
+// first. The copy gets memory of its own and is copied into it a piece per
+// batch, playing from the source's memory until then.
+void CLupo::Duplicate(int iSource, int iDestination) {
+	if (iSource == iDestination) {
+		return;
+	}
+	if (fRecording) {
+		StopRecording(false);
+	}
+	EndStep();
+	SLoop& source = fLoops[iSource];
+	if (source.fMerging >= 0) {
+		FinishMerge(source);
+	}
+	if (source.fCopyFrom >= 0) {
+		FinishCopy(source);
+	}
+	if (IsEmpty(iSource) && IsEmpty(iDestination)) {
+		return;
+	}
+	fStep = kDuplicateStep;
+	fStepLoop = iDestination;
+	fStepBefore = fLoops[iDestination];
+	// A source still being copied itself, its memory not yet there, is
+	// copied from what it is a copy of.
+	int from = source.fCopyFrom >= 0 ? source.fCopyFrom : source.fBase;
+	SLoop copy;
+	if (IsReady(from)) {
+		copy.fFrames = source.fFrames;
+		copy.fBars = source.fBars;
+		copy.fBase = RequestSlot(source.fFrames);
+		copy.fCopyFrom = from;
+		Use(from);
+	}
+	fLoops[iDestination] = copy;
+	TJBox_Value values[] = { JBox_MakeNumber(iSource + 1), JBox_MakeNumber(iDestination + 1) };
+	JBOX_TRACEVALUES("Lupo: duplicate loop ^0 onto loop ^1", values, 2);
+}
+
 void CLupo::FinishMerge(SLoop& ioLoop) {
+	// An overdub on a duplicate is added once the copy is done.
+	if (ioLoop.fCopyFrom >= 0) {
+		FinishCopy(ioLoop);
+	}
 	if (IsReady(ioLoop.fBase) && IsReady(ioLoop.fMerging)) {
 		float* base = fSlots[ioLoop.fBase].fBuffer->Samples();
 		const float* layer = fSlots[ioLoop.fMerging].fBuffer->Samples();
@@ -432,14 +535,42 @@ void CLupo::FinishMerge(SLoop& ioLoop) {
 			base[i] += layer[i];
 		}
 	}
-	FreeSlot(ioLoop.fMerging);
+	Release(ioLoop.fMerging);
 	ioLoop.fMerging = -1;
 	ioLoop.fMerged = 0;
 }
 
-// Adds a piece of each overdub being kept to its loop.
+// Copies a duplicate's source into its memory up to iEnd.
+void CLupo::CopyPiece(SLoop& ioLoop, TJBox_UInt32 iEnd) {
+	if (!IsReady(ioLoop.fBase) || !IsReady(ioLoop.fCopyFrom)) {
+		return;
+	}
+	float* copy = fSlots[ioLoop.fBase].fBuffer->Samples();
+	const float* source = fSlots[ioLoop.fCopyFrom].fBuffer->Samples();
+	for (TJBox_UInt32 i = 2 * ioLoop.fCopied; i < 2 * iEnd; ++i) {
+		copy[i] = source[i];
+	}
+	ioLoop.fCopied = iEnd;
+	if (iEnd >= ioLoop.fFrames) {
+		Release(ioLoop.fCopyFrom);
+		ioLoop.fCopyFrom = -1;
+		ioLoop.fCopied = 0;
+	}
+}
+
+void CLupo::FinishCopy(SLoop& ioLoop) {
+	CopyPiece(ioLoop, ioLoop.fFrames);
+}
+
+// Adds a piece of each overdub being kept to its loop, and copies a piece of
+// each duplicate.
 void CLupo::Merge() {
 	for (SLoop& loop : fLoops) {
+		if (loop.fCopyFrom >= 0) {
+			TJBox_UInt32 end = loop.fCopied + kMergeFrames;
+			CopyPiece(loop, end < loop.fFrames ? end : loop.fFrames);
+			continue;
+		}
 		if (loop.fMerging < 0) {
 			continue;
 		}
@@ -502,14 +633,26 @@ void CLupo::UpdatePosition() {
 	}
 }
 
-float CLupo::SampleAt(const SLoop& iLoop, int iLoopIndex, TJBox_UInt32 iFrame, int iChannel) {
+// What a loop holds at a frame, apart from the step's layer.
+float CLupo::KeptSampleAt(const SLoop& iLoop, TJBox_UInt32 iFrame, int iChannel) {
 	float sample = 0.0f;
-	if (IsReady(iLoop.fBase)) {
+	if (iLoop.fCopyFrom >= 0 && iFrame >= iLoop.fCopied) {
+		// Not copied yet: the source's memory, until the copy has its own.
+		if (IsReady(iLoop.fCopyFrom)) {
+			sample += fSlots[iLoop.fCopyFrom].fBuffer->Samples()[2 * iFrame + iChannel];
+		}
+	}
+	else if (IsReady(iLoop.fBase)) {
 		sample += fSlots[iLoop.fBase].fBuffer->Samples()[2 * iFrame + iChannel];
 	}
 	if (iFrame >= iLoop.fMerged && IsReady(iLoop.fMerging)) {
 		sample += fSlots[iLoop.fMerging].fBuffer->Samples()[2 * iFrame + iChannel];
 	}
+	return sample;
+}
+
+float CLupo::SampleAt(const SLoop& iLoop, int iLoopIndex, TJBox_UInt32 iFrame, int iChannel) {
+	float sample = KeptSampleAt(iLoop, iFrame, iChannel);
 	if (iLoopIndex == fStepLoop && IsReady(fStepLayer)) {
 		sample += fSlots[fStepLayer].fBuffer->Samples()[2 * iFrame + iChannel];
 	}
@@ -676,7 +819,7 @@ void CLupo::StoreLights(bool iActive) {
 	bool flash = (fBatches / quarter) % 2 == 0;
 	bool waiting = (fArmed || fStartAtBar) && !fRecording;
 	int rec = iActive ? ((fRecording || (waiting && flash)) ? 1 : 0) : 2;
-	int undo = iActive && fStepLoop >= 0 ? 0 : 2;
+	int undo = iActive && fStep != kNoStep ? 0 : 2;
 	int loop = fSelection.Selected() + 1;
 	if (run != fLastRunLightFrame) {
 		JBox_StoreMOMPropertyAsNumber(fCustomProperties, kRunLightFrameTag, run);

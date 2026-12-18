@@ -13,13 +13,16 @@
 // The device's realtime state: it records takes and overdubs into its eight
 // loops and plays the selected one in step with the song, passes its input
 // on as THRU says, follows the loop input and Launchnik's messages, and
-// remembers one step to undo. Clear and duplicate come next; until then
-// they are only traced.
+// remembers one step to undo: a take, an overdub, a clear or a duplicate.
 //
 // Every recording goes into a layer of its own, which starts out silent, so
 // that undoing it is dropping the layer. When the next step begins, a
 // take's layer becomes its loop, and an overdub's layer is added to its
-// loop a piece per batch (docs/adr/0006).
+// loop a piece per batch. A cleared loop, and a duplicate's destination,
+// keep their memory until the step is no longer the step. A duplicate gets
+// memory of its own and is copied into it a piece per batch, playing from
+// its source until then (docs/adr/0006). Memory slots count who uses them,
+// and are given back when no one does.
 class CLupo {
 public:
 	explicit CLupo(TJBox_Float64 iSampleRate);
@@ -37,6 +40,8 @@ private:
 	struct SSlot {
 		ESlotState fState = kFree;
 		TJBox_UInt32 fSerial = 0;
+		// How many loops, steps and copies use it.
+		int fUsers = 0;
 		// Frames asked for, rounded up to whole blocks.
 		TJBox_UInt32 fCapacity = 0;
 		// This batch's pointer, while ready.
@@ -50,9 +55,21 @@ private:
 		// how many frames have been added.
 		int fMerging = -1;
 		TJBox_UInt32 fMerged = 0;
+		// The slot of a loop this one is a duplicate of, still being copied
+		// into fBase, or -1, and how many frames have been copied.
+		int fCopyFrom = -1;
+		TJBox_UInt32 fCopied = 0;
 		// Frames played, at the tempo the take was recorded at, and bars.
 		TJBox_UInt32 fFrames = 0;
 		int fBars = 0;
+	};
+
+	enum EStep {
+		kNoStep,
+		kTakeStep,
+		kOverdubStep,
+		kClearStep,
+		kDuplicateStep
 	};
 
 	enum ESource {
@@ -71,7 +88,10 @@ private:
 	void StoreLights(bool iActive);
 
 	int RequestSlot(TJBox_UInt32 iFrames);
+	void Use(int iSlot);
+	void Release(int iSlot);
 	void FreeSlot(int iSlot);
+	void ReleaseLoop(SLoop& ioLoop);
 	bool IsReady(int iSlot) const;
 	void AskForSpare(int iBars);
 	int TakeSpare(TJBox_UInt32 iFrames);
@@ -83,11 +103,16 @@ private:
 	void StopRecording(bool iFadeOut);
 	void EndStep();
 	void Undo();
+	void Clear(int iLoop);
+	void Duplicate(int iSource, int iDestination);
 	void FinishMerge(SLoop& ioLoop);
+	void FinishCopy(SLoop& ioLoop);
+	void CopyPiece(SLoop& ioLoop, TJBox_UInt32 iEnd);
 
 	// What loop iLoop plays at song position iPosition, left and right.
 	void Read(int iLoop, TJBox_Float64 iPosition, float& oLeft, float& oRight);
 	float SampleAt(const SLoop& iLoop, int iLoopIndex, TJBox_UInt32 iFrame, int iChannel);
+	float KeptSampleAt(const SLoop& iLoop, TJBox_UInt32 iFrame, int iChannel);
 	TJBox_Int32 BarLength() const;
 	TJBox_Float64 Level(TJBox_Tag iTag) const;
 
@@ -126,11 +151,13 @@ private:
 	TJBox_Float64 fOwnPosition;
 	TJBox_Float64 fPreviousPosition;
 
-	// The step: the loop it changed and its layer (a slot, or -1), and
-	// whether it is a take.
+	// The step: what it is, the loop it changed, its layer (a slot, or -1)
+	// for a take or an overdub, and what the loop was before a clear or a
+	// duplicate.
+	EStep fStep;
 	int fStepLoop;
 	int fStepLayer;
-	bool fStepTake;
+	SLoop fStepBefore;
 	// Memory asked for ahead of a recording, or -1.
 	int fSpare;
 
