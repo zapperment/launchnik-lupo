@@ -9,11 +9,13 @@ namespace {
 const TJBox_UInt32 kParam_Info = 0;
 const TJBox_UInt32 kParam_Kept = 1;
 const TJBox_UInt32 kParam_Step = 2;
-const TJBox_UInt32 kParamCount = 3;
+const TJBox_UInt32 kParam_Slice = 3;
+const TJBox_UInt32 kParamCount = 4;
 const TJBox_UInt32 kPlayheadParam_Position = 0;
 const TJBox_UInt32 kPlayheadParam_Duration = 1;
 const TJBox_UInt32 kPlayheadParam_Object = 2;
-const TJBox_UInt32 kPlayheadParamCount = 3;
+const TJBox_UInt32 kPlayheadParam_Slice = 3;
+const TJBox_UInt32 kPlayheadParamCount = 4;
 const int kLastPosition = 4096;
 
 // The layout, in pixels of the panel from the top left corner of the
@@ -39,6 +41,12 @@ const TJBox_Color kDim = JBOX_COLOR(0x62, 0xfe, 0x66, 0x40);
 const TJBox_Color kFaint = JBOX_COLOR(0x62, 0xfe, 0x66, 0x20);
 const TJBox_Color kRed = JBOX_COLOR(0xff, 0x5a, 0x3c, 0xd8);
 const TJBox_Color kPlayhead = JBOX_COLOR_O(0xe8, 0xff, 0xe8);
+// Laid over the parts of the loop outside the slice that plays, and the
+// markers at the slice's edges.
+const TJBox_Color kShade = JBOX_COLOR(0x00, 0x00, 0x00, 0xa0);
+const TJBox_Color kMarker = JBOX_COLOR_O(0xff, 0xd2, 0x3c);
+const TJBox_Float32 kMarkerWidth = 10.0f;
+const TJBox_Float32 kMarkerTab = 40.0f;
 
 TJBox_Rect Rect(TJBox_Float32 iLeft, TJBox_Float32 iTop, TJBox_Float32 iRight, TJBox_Float32 iBottom) {
 	TJBox_Rect rect;
@@ -103,6 +111,27 @@ void DrawOverview(const char iPeaks[], int iCount, TJBox_Color iColor) {
 		const TJBox_Float32 left = kContentLeft + column * width;
 		Fill(left, middle - height, left + width, middle + height, iColor);
 	}
+}
+
+// The slice that plays, from "divisions;slice" (motherboard_def.lua), as
+// where it starts and ends across the display, from 0 to 1.
+void LoadSlice(const TJBox_Value& iValue, double& oStart, double& oEnd) {
+	char text[9];
+	const int length = Load(iValue, text, 8);
+	int fields[2] = { 0, 0 };
+	int field = 0;
+	for (int i = 0; i < length; ++i) {
+		if (text[i] == ';') {
+			++field;
+		}
+		else if (field < 2 && text[i] >= '0' && text[i] <= '9') {
+			fields[field] = fields[field] * 10 + (text[i] - '0');
+		}
+	}
+	const int divisions = fields[0] >= 1 ? fields[0] : 1;
+	const int slice = fields[1] < divisions ? fields[1] : divisions - 1;
+	oStart = static_cast<double>(slice) / divisions;
+	oEnd = static_cast<double>(slice + 1) / divisions;
 }
 
 }
@@ -182,6 +211,27 @@ void DrawDisplay(const TJBox_DisplayArgs& iArgs) {
 	DrawOverview(peaks, count, kGreen);
 	count = Load(iArgs.fParams[kParam_Step], peaks, CLupo::kColumns);
 	DrawOverview(peaks, count, kRed);
+
+	// Only a slice plays: the rest is shaded (docs/adr/0008).
+	double start = 0.0;
+	double end = 1.0;
+	LoadSlice(iArgs.fParams[kParam_Slice], start, end);
+	const TJBox_Float32 width = kContentRight - kContentLeft;
+	if (start > 0.0) {
+		Fill(kContentLeft, kWaveTop, kContentLeft + width * static_cast<TJBox_Float32>(start), kContentBottom, kShade);
+	}
+	if (end < 1.0) {
+		Fill(kContentLeft + width * static_cast<TJBox_Float32>(end), kWaveTop, kContentRight, kContentBottom, kShade);
+	}
+	// Markers at its edges, each with a tab at the top pointing into it.
+	if (start > 0.0 || end < 1.0) {
+		const TJBox_Float32 left = kContentLeft + width * static_cast<TJBox_Float32>(start);
+		const TJBox_Float32 right = kContentLeft + width * static_cast<TJBox_Float32>(end);
+		Fill(left, kWaveTop, left + kMarkerWidth, kContentBottom, kMarker);
+		Fill(left, kWaveTop, left + kMarkerTab, kWaveTop + kMarkerWidth * 2.0f, kMarker);
+		Fill(right - kMarkerWidth, kWaveTop, right, kContentBottom, kMarker);
+		Fill(right - kMarkerTab, kWaveTop, right, kWaveTop + kMarkerWidth * 2.0f, kMarker);
+	}
 }
 
 bool IsPlayheadMoving(const TJBox_DisplayArgs& iArgs) {
@@ -214,7 +264,12 @@ void DrawPlayhead(const TJBox_DisplayArgs& iArgs) {
 	if (at < 0.0) {
 		return;
 	}
-	const TJBox_Float32 x = kContentLeft + (kContentRight - kContentLeft) * static_cast<TJBox_Float32>(at);
+	// The playhead goes round the slice that plays.
+	double start = 0.0;
+	double end = 1.0;
+	LoadSlice(iArgs.fParams[kPlayheadParam_Slice], start, end);
+	const double across = start + (end - start) * at;
+	const TJBox_Float32 x = kContentLeft + (kContentRight - kContentLeft) * static_cast<TJBox_Float32>(across);
 	TJBox_Float32 left = x - kPlayheadWidth / 2.0f;
 	if (left < kContentLeft) {
 		left = kContentLeft;

@@ -72,6 +72,17 @@ private:
 		unsigned char fPeaks[kColumns] = {};
 	};
 
+	// The slice of a loop that plays (docs/adr/0008): slice fIndex of
+	// fDivisions; one division is the whole loop.
+	struct SSlice {
+		int fDivisions = 1;
+		int fIndex = 0;
+		bool operator==(const SSlice& iOther) const {
+			return fDivisions == iOther.fDivisions && fIndex == iOther.fIndex;
+		}
+		bool operator!=(const SSlice& iOther) const { return !(*this == iOther); }
+	};
+
 	enum EStep {
 		kNoStep,
 		kTakeStep,
@@ -109,6 +120,8 @@ private:
 
 	bool IsEmpty(int iLoop) const;
 	TJBox_Float64 LoopLength(int iLoop) const;
+	SSlice SliceFor(int iLoop) const;
+	TJBox_Float64 PositionIn(int iLoop, TJBox_Float64 iPosition, const SSlice& iSlice) const;
 	TJBox_UInt32 FramesFor(int iBars) const;
 	void StartRecording(ESource iSource, int iBars);
 	void StopRecording(bool iFadeOut);
@@ -120,8 +133,9 @@ private:
 	void FinishCopy(SLoop& ioLoop);
 	void CopyPiece(SLoop& ioLoop, TJBox_UInt32 iEnd);
 
-	// What loop iLoop plays at song position iPosition, left and right.
-	void Read(int iLoop, TJBox_Float64 iPosition, float& oLeft, float& oRight);
+	// What slice iSlice of loop iLoop plays at song position iPosition,
+	// left and right.
+	void Read(int iLoop, TJBox_Float64 iPosition, const SSlice& iSlice, float& oLeft, float& oRight);
 	float SampleAt(const SLoop& iLoop, int iLoopIndex, TJBox_UInt32 iFrame, int iChannel);
 	float KeptSampleAt(const SLoop& iLoop, TJBox_UInt32 iFrame, int iChannel);
 	TJBox_Int32 BarLength() const;
@@ -194,6 +208,9 @@ private:
 	int fFadingLoop;
 	TJBox_Float64 fFadingPosition;
 	TJBox_UInt32 fFadingLeft;
+	// The slices they play: a new slice fades in, like a new loop.
+	SSlice fVoiceSlice;
+	SSlice fFadingSlice;
 
 	// The overview of the step's layer, while it is a take or an overdub.
 	unsigned char fStepPeaks[kColumns];
@@ -205,12 +222,14 @@ private:
 	TJBox_PropertyRef fDisplayKept;
 	TJBox_PropertyRef fDisplayStep;
 	TJBox_PropertyRef fDisplayDuration;
+	TJBox_PropertyRef fDisplaySlice;
 	char fShownInfo[32];
 	char fShownKept[kColumns];
 	char fShownStep[kColumns];
 	int fShownKeptLength;
 	int fShownStepLength;
 	long long fShownDuration;
+	SSlice fShownSlice;
 	int fShownPosition;
 	int fBatchesSinceDisplay;
 	int fBatchesBetweenDisplays;

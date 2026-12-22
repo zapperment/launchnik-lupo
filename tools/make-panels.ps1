@@ -64,7 +64,9 @@ Fill-Panel $g 3770 2070 (Color 40 43 46) (Color 24 26 28)
 Draw-Text $g "LOOP" 44 $muted 2653 236
 Draw-Text $g "INPUT" 56 $ink 240 470
 Draw-Text $g "LOOP LEVEL" 56 $ink 240 1130
-Draw-Text $g "THRU" 56 $ink 3530 830
+Draw-Text $g "THRU" 56 $ink 3530 450
+Draw-Text $g "SIZE" 56 $ink 3530 880
+Draw-Text $g "START" 56 $ink 3530 1340
 # A plain stand-in for the logo, until the real one is drawn.
 Draw-Text $g "LUPO" 170 $red 3370 20
 Draw-Text $g "LAUNCHNIK" 44 $muted 3370 225

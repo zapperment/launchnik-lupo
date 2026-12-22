@@ -9,6 +9,8 @@ format_version = "4.0"
 --   RUN, held:                             4
 --   REC, held:                             5
 --   UNDO, held:                            6
+--   SIZE (of the slice that plays):        7
+--   START (of the slice that plays):       8
 --   loop buttons 1 to 8, held:             11 to 18
 --   film strip frame of the RUN button:    21
 --   film strip frame of the REC button:    22
@@ -66,6 +68,29 @@ local document_properties = {
 	run_held = held(4, "text_run"),
 	rec_held = held(5, "text_rec"),
 	undo_held = held(6, "text_undo"),
+	-- The slice of the loop that plays (docs/adr/0008): SIZE cuts the loop
+	-- into 1, 2, 4, 8 or 16 slices, START says where, in sixteenths of the
+	-- loop; the slice is the one that holds that sixteenth.
+	slice_size = jbox.number{
+		property_tag = 7,
+		default = 0,
+		steps = 5,
+		ui_name = jbox.ui_text("text_slice_size"),
+		ui_type = jbox.ui_selector{
+			jbox.ui_text("text_slice_whole"),
+			jbox.ui_text("text_slice_half"),
+			jbox.ui_text("text_slice_quarter"),
+			jbox.ui_text("text_slice_eighth"),
+			jbox.ui_text("text_slice_sixteenth"),
+		},
+	},
+	slice_start = jbox.number{
+		property_tag = 8,
+		default = 0,
+		steps = 16,
+		ui_name = jbox.ui_text("text_slice_start"),
+		ui_type = jbox.ui_linear{ min = 1, max = 16, units = { { template = jbox.ui_text("text_slice_start_template"), decimals = 0 } } },
+	},
 }
 for loop = 1, 8 do
 	document_properties["loop_" .. loop .. "_held"] = held(10 + loop, "text_loop_" .. loop)
@@ -127,6 +152,9 @@ local rt_properties = {
 	-- How long the loop lasts at the current tempo, in microseconds as
 	-- digits, so that the playhead moves on between reports.
 	display_duration = jbox.string{ max_size = 24 },
+	-- The slice that plays, as "divisions;slice" ("1;0" for the whole
+	-- loop), for both displays.
+	display_slice = jbox.string{ max_size = 8 },
 }
 for slot = 1, 12 do
 	rtc_properties["buffer_" .. slot] = jbox.native_object{ property_tag = 30 + slot }
@@ -169,6 +197,16 @@ remote_implementation_chart = {
 		internal_name = "Loop Level",
 		short_ui_name = jbox.ui_text("text_loop_level_short"),
 		shortest_ui_name = jbox.ui_text("text_loop_level_shortest"),
+	},
+	["/custom_properties/slice_size"] = {
+		internal_name = "Slice Size",
+		short_ui_name = jbox.ui_text("text_slice_size"),
+		shortest_ui_name = jbox.ui_text("text_slice_size"),
+	},
+	["/custom_properties/slice_start"] = {
+		internal_name = "Slice Start",
+		short_ui_name = jbox.ui_text("text_slice_start"),
+		shortest_ui_name = jbox.ui_text("text_slice_start_shortest"),
 	},
 }
 

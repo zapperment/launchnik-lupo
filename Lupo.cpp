@@ -102,6 +102,7 @@ CLupo::CLupo(TJBox_Float64 iSampleRate)
 	  fDisplayKept(JBox_MakePropertyRef(fCustomProperties, "display_kept")),
 	  fDisplayStep(JBox_MakePropertyRef(fCustomProperties, "display_step")),
 	  fDisplayDuration(JBox_MakePropertyRef(fCustomProperties, "display_duration")),
+	  fDisplaySlice(JBox_MakePropertyRef(fCustomProperties, "display_slice")),
 	  // Not what any string can be, so the first writes happen.
 	  fShownKeptLength(-1),
 	  fShownStepLength(-1),
@@ -391,6 +392,28 @@ TJBox_Float64 CLupo::LoopLength(int iLoop) const {
 	return fLoops[iLoop].fBars * fBarLength;
 }
 
+// The slice SIZE and START say, for any loop but one that is still having
+// its take recorded: a take always fills the whole loop (docs/adr/0008).
+// A take that has ended is still the step, for UNDO, but plays its slice.
+CLupo::SSlice CLupo::SliceFor(int iLoop) const {
+	SSlice slice;
+	const bool takeRecording = fStep == kTakeStep && fStepLoop == iLoop && (fRecording || fFadeOut > 0);
+	if (iLoop < 0 || takeRecording) {
+		return slice;
+	}
+	const int size = static_cast<int>(JBox_LoadMOMPropertyAsNumber(fCustomProperties, kSliceSizeTag) + 0.5);
+	const int start = static_cast<int>(JBox_LoadMOMPropertyAsNumber(fCustomProperties, kSliceStartTag) + 0.5);
+	slice.fDivisions = LoopClock::Divisions(size);
+	slice.fIndex = LoopClock::SliceOf(start, slice.fDivisions);
+	return slice;
+}
+
+// Where in loop iLoop, as ticks from its start, slice iSlice of it plays at
+// song position iPosition.
+TJBox_Float64 CLupo::PositionIn(int iLoop, TJBox_Float64 iPosition, const SSlice& iSlice) const {
+	return LoopClock::PositionInSlice(iPosition, LoopLength(iLoop), iSlice.fDivisions, iSlice.fIndex);
+}
+
 TJBox_UInt32 CLupo::FramesFor(int iBars) const {
 	TJBox_UInt32 frames = LoopClock::FramesFor(iBars * fBarLength, fTicksPerFrame);
 	const TJBox_UInt32 most = kMaxBlocks * kBlockFrames;
@@ -674,12 +697,32 @@ void CLupo::UpdatePosition() {
 		if (fVoiceLoop >= 0 && fWasRunning) {
 			fFadingLoop = fVoiceLoop;
 			fFadingPosition = expected;
+			fFadingSlice = fVoiceSlice;
 			fFadingLeft = fFadeFrames;
 		}
 		fVoiceLoop = loop;
+		fVoiceSlice = SliceFor(loop);
 		fVoiceFade = 0;
 		if (fRecording) {
 			fWriter.Restart();
+		}
+	}
+	else {
+		// SIZE or START turned, or a take just ended: the slice changes at
+		// once, fading over like a new loop (docs/adr/0008).
+		const SSlice slice = SliceFor(loop);
+		if (slice != fVoiceSlice) {
+			if (fVoiceLoop >= 0) {
+				fFadingLoop = fVoiceLoop;
+				fFadingPosition = fPosition;
+				fFadingSlice = fVoiceSlice;
+				fFadingLeft = fFadeFrames;
+				fVoiceFade = 0;
+			}
+			fVoiceSlice = slice;
+			if (fRecording) {
+				fWriter.Restart();
+			}
 		}
 	}
 }
@@ -712,7 +755,7 @@ float CLupo::SampleAt(const SLoop& iLoop, int iLoopIndex, TJBox_UInt32 iFrame, i
 
 // A loop plays as fast as the song's tempo is to the tempo it was recorded
 // at, like tape (docs/adr/0005).
-void CLupo::Read(int iLoopIndex, TJBox_Float64 iPosition, float& oLeft, float& oRight) {
+void CLupo::Read(int iLoopIndex, TJBox_Float64 iPosition, const SSlice& iSlice, float& oLeft, float& oRight) {
 	oLeft = 0.0f;
 	oRight = 0.0f;
 	if (iLoopIndex < 0) {
@@ -723,7 +766,7 @@ void CLupo::Read(int iLoopIndex, TJBox_Float64 iPosition, float& oLeft, float& o
 	if (loop.fFrames == 0 || length <= 0.0) {
 		return;
 	}
-	const TJBox_Float64 position = LoopClock::PositionInLoop(iPosition, length);
+	const TJBox_Float64 position = PositionIn(iLoopIndex, iPosition, iSlice);
 	const TJBox_Float64 recordedTicksPerFrame = length / loop.fFrames;
 	const TJBox_Float64 speed = fTicksPerFrame / recordedTicksPerFrame;
 	if (std::fabs(speed - 1.0) < kSameTempo) {
@@ -804,7 +847,7 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 		float loopLeft;
 		float loopRight;
 		if (fVoiceLoop >= 0) {
-			Read(fVoiceLoop, position, loopLeft, loopRight);
+			Read(fVoiceLoop, position, fVoiceSlice, loopLeft, loopRight);
 			float fade = fVoiceFade < fFadeFrames ? static_cast<float>(fVoiceFade) / fFadeFrames : 1.0f;
 			if (fVoiceFade < fFadeFrames) {
 				++fVoiceFade;
@@ -813,7 +856,7 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 			right += loopRight * loopGain * fade;
 		}
 		if (fFadingLeft > 0) {
-			Read(fFadingLoop, fFadingPosition, loopLeft, loopRight);
+			Read(fFadingLoop, fFadingPosition, fFadingSlice, loopLeft, loopRight);
 			float fade = static_cast<float>(fFadingLeft) / fFadeFrames;
 			--fFadingLeft;
 			fFadingPosition += fTicksPerFrame;
@@ -840,7 +883,10 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 				--fFadeOut;
 			}
 			const TJBox_Float64 length = LoopLength(fStepLoop);
-			TJBox_UInt32 frame = LoopClock::FrameAt(LoopClock::PositionInLoop(position, length), length, loop.fFrames);
+			// An overdub goes onto the slice that is heard; a take fills
+			// the whole loop (SliceFor).
+			const SSlice slice = fStepLoop == fVoiceLoop ? fVoiceSlice : SliceFor(fStepLoop);
+			TJBox_UInt32 frame = LoopClock::FrameAt(PositionIn(fStepLoop, position, slice), length, loop.fFrames);
 			float* layer = fSlots[fStepLayer].fBuffer->Samples();
 			fWriter.Write(layer, loop.fFrames, frame, inLeft[i], inRight[i], gain);
 			NotePeak(fStepPeaks, loop.fFrames, frame, layer[2 * frame], layer[2 * frame + 1]);
@@ -961,7 +1007,19 @@ void CLupo::StoreDisplay() {
 		fShownStepLength = stepLength;
 	}
 
-	const TJBox_Float64 length = empty ? 0.0 : LoopLength(loopIndex);
+	// The playhead goes round the slice that plays: it lasts that long, and
+	// the displays draw it within the slice.
+	const SSlice slice = empty ? SSlice() : SliceFor(loopIndex);
+	if (slice != fShownSlice) {
+		char text[8];
+		int count = 0;
+		AppendNumber(slice.fDivisions, text, count);
+		text[count++] = ';';
+		AppendNumber(slice.fIndex, text, count);
+		JBox_SetRTStringData(fDisplaySlice, static_cast<TJBox_SizeT>(count), reinterpret_cast<const TJBox_UInt8*>(text));
+		fShownSlice = slice;
+	}
+	const TJBox_Float64 length = empty ? 0.0 : LoopLength(loopIndex) / slice.fDivisions;
 	const long long duration = length > 0.0 && fTicksPerFrame > 0.0
 		? static_cast<long long>(length / fTicksPerFrame / fSampleRate * 1e6) : 0;
 	if (duration != fShownDuration) {
@@ -974,6 +1032,7 @@ void CLupo::StoreDisplay() {
 
 	int position = 0;
 	if (fRunning && length > 0.0) {
+		// Within the slice: 1 at its start to 4096 at its end.
 		position = 1 + static_cast<int>(LoopClock::PositionInLoop(fPosition, length) / length * (kLastPosition - 1));
 	}
 	if (position != fShownPosition) {

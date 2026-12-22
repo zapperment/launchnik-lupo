@@ -9,6 +9,9 @@ const TJBox_Tag kLoopLevelTag = 3;
 const TJBox_Tag kRunHeldTag = 4;
 const TJBox_Tag kRecHeldTag = 5;
 const TJBox_Tag kUndoHeldTag = 6;
+// The slice that plays: SIZE and START (docs/adr/0008).
+const TJBox_Tag kSliceSizeTag = 7;
+const TJBox_Tag kSliceStartTag = 8;
 // Loop button n is held: kLoopHeldTag + n - 1.
 const TJBox_Tag kLoopHeldTag = 11;
 const TJBox_Tag kRunLightFrameTag = 21;

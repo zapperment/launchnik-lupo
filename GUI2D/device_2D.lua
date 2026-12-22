@@ -40,7 +40,11 @@ front = {
 	Display = { offset = DISPLAY_OFFSET, { path = "Big_Display_1frame" } },
 	InputLevel = { offset = { 80, 560 }, { path = "Knob_63frames", frames = 63 } },
 	LoopLevel = { offset = { 80, 1220 }, { path = "Knob_63frames", frames = 63 } },
-	Thru = { offset = { 3470, 920 }, { path = "Button_Thru_2frames", frames = 2 } },
+	-- THRU, then the slice's SIZE and START below it, right of the display;
+	-- stand-ins until the real panel is drawn.
+	Thru = { offset = { 3470, 540 }, { path = "Button_Thru_2frames", frames = 2 } },
+	SliceSize = { offset = { 3370, 960 }, { path = "Knob_63frames", frames = 63 } },
+	SliceStart = { offset = { 3370, 1420 }, { path = "Knob_63frames", frames = 63 } },
 	DisplayArea = { offset = DISPLAY_OFFSET, { size = { 2810, 1495 } } },
 	-- The playhead is drawn into a display of its own on top, so that
 	-- moving it does not draw the waveform again.

@@ -63,6 +63,18 @@ _Avoid_: Original tempo, loop tempo
 The switch that decides whether the audio coming in is heard along with the **loops**: on, the device's output is its input and its loops together, as a looper pedal's is; off, the output is the loops alone. It is on in a new device.
 _Avoid_: Dry, pass-through, monitor
 
+**Slice**:
+The part of a **loop** that plays instead of the whole loop, picked by **SIZE** and **START**. It repeats in step with the song, as if it were a loop of its own, and an **overdub** goes onto it. It is the same for every loop of the device.
+_Avoid_: Section, region, sub-loop
+
+**SIZE**:
+How much of a **loop** the **slice** is: the whole loop, or a half, quarter, eighth or sixteenth of it.
+_Avoid_: Slice length
+
+**START**:
+Where the **slice** is, in sixteenths of the **loop**: the slice is the one of its **SIZE** that holds that sixteenth, so turning SIZE never moves it elsewhere.
+_Avoid_: Offset, position
+
 **Input level**:
 How loud the incoming audio is recorded. It does not change what **THRU** passes on.
 _Avoid_: Input volume, gain

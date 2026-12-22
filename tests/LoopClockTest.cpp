@@ -56,6 +56,42 @@ void TestFrameAtAPosition() {
 	}
 }
 
+
+void TestSizesCutTheLoopInSlices() {
+	CHECK(LoopClock::Divisions(0) == 1);
+	CHECK(LoopClock::Divisions(1) == 2);
+	CHECK(LoopClock::Divisions(2) == 4);
+	CHECK(LoopClock::Divisions(4) == 16);
+	CHECK(LoopClock::Divisions(9) == 16);
+	CHECK(LoopClock::Divisions(-1) == 1);
+}
+
+void TestStartFallsInTheSliceThatHoldsIt() {
+	CHECK(LoopClock::SliceOf(7, 1) == 0);
+	CHECK(LoopClock::SliceOf(7, 2) == 0);
+	CHECK(LoopClock::SliceOf(8, 2) == 1);
+	CHECK(LoopClock::SliceOf(7, 4) == 1);
+	CHECK(LoopClock::SliceOf(15, 4) == 3);
+	CHECK(LoopClock::SliceOf(5, 16) == 5);
+	CHECK(LoopClock::SliceOf(20, 16) == 15);
+}
+
+void TestASliceRepeatsInStepWithTheSong() {
+	const double loop = 4 * kBar;
+	// Whole: the loop as it is.
+	CHECK(LoopClock::PositionInSlice(kBar * 5.5, loop, 1, 0) == kBar * 1.5);
+	// Quarters of a 4-bar loop are bars; slice 2 is the third bar, heard
+	// in every bar, at the same place within the bar as the song.
+	CHECK(LoopClock::PositionInSlice(0.0, loop, 4, 2) == kBar * 2);
+	CHECK(LoopClock::PositionInSlice(kBar * 0.25, loop, 4, 2) == kBar * 2.25);
+	CHECK(LoopClock::PositionInSlice(kBar * 7.25, loop, 4, 2) == kBar * 2.25);
+	// Where the slice is the part the song is at, it plays as the whole
+	// loop would.
+	CHECK(LoopClock::PositionInSlice(kBar * 6.5, loop, 4, 2) == LoopClock::PositionInLoop(kBar * 6.5, loop));
+	// A slice out of range is the nearest one.
+	CHECK(LoopClock::PositionInSlice(0.0, loop, 4, 9) == kBar * 3);
+}
+
 }
 
 int main() {
@@ -65,5 +101,8 @@ int main() {
 	TestNoBarStartsInTheBatch();
 	TestFramesForALoop();
 	TestFrameAtAPosition();
+	TestSizesCutTheLoopInSlices();
+	TestStartFallsInTheSliceThatHoldsIt();
+	TestASliceRepeatsInStepWithTheSong();
 	return ReportChecks("LoopClockTest");
 }
