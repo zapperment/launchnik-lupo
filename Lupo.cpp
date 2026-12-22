@@ -98,6 +98,7 @@ CLupo::CLupo(TJBox_Float64 iSampleRate)
 	  fFadingLoop(-1),
 	  fFadingPosition(0.0),
 	  fFadingLeft(0),
+	  fThruGain(-1.0f),
 	  fDisplayInfo(JBox_MakePropertyRef(fCustomProperties, "display_info")),
 	  fDisplayKept(JBox_MakePropertyRef(fCustomProperties, "display_kept")),
 	  fDisplayStep(JBox_MakePropertyRef(fCustomProperties, "display_step")),
@@ -776,7 +777,11 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 		return;
 	}
 
-	const bool thru = JBox_GetBoolean(JBox_LoadMOMPropertyByTag(fCustomProperties, kThruTag));
+	const float thruTarget = JBox_GetBoolean(JBox_LoadMOMPropertyByTag(fCustomProperties, kThruTag)) ? 1.0f : 0.0f;
+	if (fThruGain < 0.0f) {
+		fThruGain = thruTarget;
+	}
+	const float thruStep = 1.0f / fFadeFrames;
 	const float inputGain = static_cast<float>(Level(kInputLevelTag));
 	const float loopGain = static_cast<float>(Level(kLoopLevelTag));
 	// REC waits for the next bar to start or end recording.
@@ -799,8 +804,15 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 				StartRecording(kPanel, CControlInput::kDefaultBars);
 			}
 		}
-		float left = thru ? inLeft[i] : 0.0f;
-		float right = thru ? inRight[i] : 0.0f;
+		// THRU fades in or out, so switching it does not click.
+		if (fThruGain < thruTarget) {
+			fThruGain = std::fmin(thruTarget, fThruGain + thruStep);
+		}
+		else if (fThruGain > thruTarget) {
+			fThruGain = std::fmax(thruTarget, fThruGain - thruStep);
+		}
+		float left = inLeft[i] * fThruGain;
+		float right = inRight[i] * fThruGain;
 		float loopLeft;
 		float loopRight;
 		if (fVoiceLoop >= 0) {
