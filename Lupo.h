@@ -195,6 +195,11 @@ private:
 	TJBox_Float64 fFadingPosition;
 	TJBox_UInt32 fFadingLeft;
 
+	// How much of the input THRU passes on, from 0 to 1. A change of THRU
+	// fades it over an anti-click fade instead of switching at once; below
+	// zero until the first batch, which takes THRU as it is.
+	float fThruGain;
+
 	// The overview of the step's layer, while it is a take or an overdub.
 	unsigned char fStepPeaks[kColumns];
 
