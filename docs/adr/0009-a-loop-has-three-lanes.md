@@ -9,6 +9,7 @@ This takes the place of the **slice** (docs/adr/0008) and of a reverse switch fo
 - What is recorded into a reversed lane is recorded backwards, so that it is always heard the way it was played.
 - Mute and solo follow Launchnik's: several lanes can be soloed, and a soloed lane is heard even if it is muted. They do not stop recording into a lane.
 - **UNDO** takes back the last recording from its lane and leaves the other lanes alone. After undoing an overdub, the next one goes into the same lane.
+- A lane's CLEAR button empties that lane alone and resets its settings, as a step that **UNDO** takes back. It fades out first, and recording stops, as with Launchnik's clear. Without it, an overdub that UNDO no longer reaches could only be removed with the whole loop. Launchnik is not told, so its clip stays when the last lane is cleared.
 - Launchnik and the Launchpad do not know about lanes; picking the next empty one without being asked is what makes them work from there.
 
 ## Consequences

@@ -448,8 +448,14 @@ void DrawDisplay(const TJBox_DisplayArgs& iArgs) {
 		DrawButton("MOONWALK", lane, 0, moonwalkLeft, kContentRight, state.fMoonwalk, moonwalkColor);
 		Fill(reverseRight, top + kButtonHeight / 2.0f - 15.0f, moonwalkLeft, top + kButtonHeight / 2.0f + 15.0f,
 			state.fMoonwalk ? moonwalkColor : kButtonOff);
-		DrawButton("MUTE", lane, 1, kButtonLeft, kContentRight, state.fMuted, kMuteOn);
-		DrawButton("SOLO", lane, 2, kButtonLeft, kContentRight, state.fSoloed, kSoloOn);
+		const TJBox_Float32 half = (kContentRight - kButtonLeft - kButtonGap) / 2.0f;
+		DrawButton("MUTE", lane, 1, kButtonLeft, kButtonLeft + half, state.fMuted, kMuteOn);
+		DrawButton("SOLO", lane, 1, kContentRight - half, kContentRight, state.fSoloed, kSoloOn);
+		DrawButton("CLEAR", lane, 2, kButtonLeft, kContentRight, false, kButtonOff);
+		if (state.fEmpty) {
+			// Nothing to clear.
+			Fill(kButtonLeft, top + 2.0f * kButtonPitch, kContentRight, top + 2.0f * kButtonPitch + kButtonHeight, kUnheard);
+		}
 	}
 }
 

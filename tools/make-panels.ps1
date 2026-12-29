@@ -107,7 +107,7 @@ $g.FillRectangle($hole, 600, 40, 1000, 70); $hole.Dispose()
 Save-Canvas $bmp $g "Panel_Back_Folded.png"
 
 # Transparent click areas for the momentary buttons: two frames each.
-foreach ($spec in @(@("Click_Button_2frames.png", 210, 215), @("Click_Loop_2frames.png", 100, 180), @("Click_Lane_2frames.png", 100, 405), @("Click_Lane_Button_2frames.png", 500, 115), @("Click_Lane_Reverse_2frames.png", 150, 115), @("Click_Lane_Moonwalk_2frames.png", 340, 115))) {
+foreach ($spec in @(@("Click_Button_2frames.png", 210, 215), @("Click_Loop_2frames.png", 100, 180), @("Click_Lane_2frames.png", 100, 405), @("Click_Lane_Button_2frames.png", 500, 115), @("Click_Lane_Half_2frames.png", 245, 115), @("Click_Lane_Reverse_2frames.png", 150, 115), @("Click_Lane_Moonwalk_2frames.png", 340, 115))) {
 	$c = New-Canvas $spec[1] ($spec[2] * 2); $bmp = $c[0]; $g = $c[1]
 	$g.Clear([System.Drawing.Color]::Transparent)
 	Save-Canvas $bmp $g $spec[0]

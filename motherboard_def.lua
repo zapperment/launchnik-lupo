@@ -22,6 +22,7 @@ format_version = "4.0"
 --                                          reverse, mute, solo)
 --   requests for markers of lanes 1 to 3:   83 to 85
 --   MOONWALK of lanes 1 to 3, held:            86 to 88
+--   CLEAR of lanes 1 to 3, held:           89 to 91
 --   memory slots 1 to 32:                  101 to 132
 --   requests for memory slots 1 to 32:     141 to 172
 
@@ -102,6 +103,10 @@ end
 -- MOONWALK: a lane is reversed while it is held, in a moonwalk that repeats (docs/adr/0011).
 for lane = 1, 3 do
 	document_properties["lane_" .. lane .. "_moonwalk_held"] = held(85 + lane, "text_lane_" .. lane .. "_moonwalk")
+end
+-- CLEAR empties a lane.
+for lane = 1, 3 do
+	document_properties["lane_" .. lane .. "_clear_held"] = held(88 + lane, "text_lane_" .. lane .. "_clear")
 end
 
 -- Markers dragged on the display, as a number the realtime code reads (see

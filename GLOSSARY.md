@@ -50,7 +50,7 @@ The button that undoes the **step**, leaving its **loop** exactly as it was befo
 _Avoid_: Revert, discard, Reason's undo
 
 **Clear**:
-Emptying a **loop**, which only Launchnik's **clear message** does, so that Launchnik's clip and the loop are emptied together; the device has no clear button of its own. It is a **step**, so **UNDO** brings the loop back.
+Emptying a **loop**, or one of its **lanes**. Launchnik's **clear message** empties the loop, together with Launchnik's clip. A lane's CLEAR button empties that lane and resets its settings, and the other lanes play on; clearing the last lane that holds audio empties the loop, but Launchnik's clip stays, since the device cannot tell Launchnik. It is a **step**, so **UNDO** brings the loop or lane back.
 _Avoid_: Erase, delete
 
 ## Playing

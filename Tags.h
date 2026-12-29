@@ -39,6 +39,8 @@ enum ELaneButton {
 const TJBox_Tag kLaneMarkersTag = 83;
 // MOONWALK of lane 1 to 3, held.
 const TJBox_Tag kLaneMoonwalkTag = 86;
+// CLEAR of lane 1 to 3, held.
+const TJBox_Tag kLaneClearTag = 89;
 // Memory slot n (a native object) and its request: kBufferTag + n - 1 and
 // kBufferRequestTag + n - 1.
 const TJBox_Tag kBufferTag = 101;

@@ -92,6 +92,9 @@ CLupo::CLupo(TJBox_Float64 iSampleRate)
 	  fStepLaneWasEmpty(false),
 	  fStepLaneClicked(false),
 	  fStepLayer(-1),
+	  fClearLane(-1),
+	  fClearLoop(-1),
+	  fClearBatches(0),
 	  fSpare(-1),
 	  fRecording(false),
 	  fSource(kNoSource),
@@ -154,6 +157,7 @@ void CLupo::RenderBatch(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 
 		Undo();
 	}
 	fUndoClicked = false;
+	ClearFadedLane();
 	UpdatePosition();
 	Merge();
 	TJBox_Int32 onOffBypass = static_cast<TJBox_Int32>(
@@ -193,6 +197,17 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 		if (diff.fObjectRef == fCustomProperties && diff.fPropertyTag >= kLaneMoonwalkTag &&
 			diff.fPropertyTag < kLaneMoonwalkTag + Lanes::kCount) {
 			(IsPress(diff) ? fPressed : fReleased)[diff.fPropertyTag - kLaneMoonwalkTag] = true;
+			continue;
+		}
+		if (diff.fObjectRef == fCustomProperties && diff.fPropertyTag >= kLaneClearTag &&
+			diff.fPropertyTag < kLaneClearTag + Lanes::kCount) {
+			const int lane = static_cast<int>(diff.fPropertyTag - kLaneClearTag);
+			const int loop = fSelection.Selected();
+			if (IsPress(diff) && fClearLane < 0 && loop >= 0 && !IsLaneEmpty(loop, lane)) {
+				fClearLane = lane;
+				fClearLoop = loop;
+				fClearBatches = static_cast<int>(fFadeFrames / kBatchSize) + 2;
+			}
 			continue;
 		}
 		bool button = laneButton || diff.fPropertyTag == kRunHeldTag || diff.fPropertyTag == kRecHeldTag ||
@@ -452,6 +467,9 @@ int CLupo::NextLane(int iLoop) const {
 }
 
 bool CLupo::IsHeard(int iLoop, int iLane) const {
+	if (fClearLane == iLane && fClearLoop == iLoop) {
+		return false;
+	}
 	bool muted[Lanes::kCount];
 	bool soloed[Lanes::kCount];
 	for (int lane = 0; lane < Lanes::kCount; ++lane) {
@@ -680,7 +698,7 @@ void CLupo::EndStep() {
 		return;
 	}
 	SLoop& loop = fLoops[fStepLoop];
-	if (fStep == kClearStep || fStep == kDuplicateStep) {
+	if (fStep == kClearStep || fStep == kClearLaneStep || fStep == kDuplicateStep) {
 		ReleaseLoop(fStepBefore);
 		fStepBefore = SLoop();
 	}
@@ -727,6 +745,15 @@ void CLupo::Undo() {
 		ReleaseLoop(loop);
 		loop = fStepBefore;
 		fStepBefore = SLoop();
+	}
+	else if (fStep == kClearLaneStep) {
+		ReleaseLane(loop.fLanes[fStepLane]);
+		loop.fLanes[fStepLane] = fStepBefore.fLanes[fStepLane];
+		fStepBefore = SLoop();
+		if (fStepLoop == fVoiceLoop) {
+			// It fades in again.
+			fLaneGain[fStepLane] = 0.0f;
+		}
 	}
 	else {
 		Release(fStepLayer);
@@ -778,6 +805,47 @@ void CLupo::Clear(int iLoop) {
 	fStepBefore = fLoops[iLoop];
 	fLoops[iLoop] = SLoop();
 	Trace("Lupo: clear loop ^0", iLoop + 1);
+}
+
+// Empties a lane and resets its settings, as a step. Recording stops first.
+// If it is the last lane that holds audio, the loop is cleared.
+void CLupo::ClearLane(int iLoop, int iLane) {
+	if (fRecording) {
+		StopRecording(false);
+	}
+	EndStep();
+	if (IsLaneEmpty(iLoop, iLane)) {
+		return;
+	}
+	bool last = true;
+	for (int lane = 0; lane < Lanes::kCount; ++lane) {
+		last = last && (lane == iLane || IsLaneEmpty(iLoop, lane));
+	}
+	if (last) {
+		Clear(iLoop);
+		return;
+	}
+	fStep = kClearLaneStep;
+	fStepLoop = iLoop;
+	fStepLane = iLane;
+	fStepBefore.fLanes[iLane] = fLoops[iLoop].fLanes[iLane];
+	fLoops[iLoop].fLanes[iLane] = SLane();
+	Trace("Lupo: clear lane ^0", iLane + 1);
+}
+
+// The lane whose CLEAR was clicked is cleared once it is silent, so that it
+// does not click.
+void CLupo::ClearFadedLane() {
+	if (fClearLane < 0) {
+		return;
+	}
+	--fClearBatches;
+	if (fClearLoop == fVoiceLoop && fRunning && fLaneGain[fClearLane] > 0.0f && fClearBatches > 0) {
+		return;
+	}
+	const int lane = fClearLane;
+	fClearLane = -1;
+	ClearLane(fClearLoop, lane);
 }
 
 // Makes iDestination an exact copy of iSource, as a step: the destination

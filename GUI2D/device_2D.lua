@@ -58,16 +58,17 @@ for loop = 1, 8 do
 	}
 end
 -- Click areas over the lanes' buttons, which DisplayPanel.cpp draws: the
--- lane's number on its left, reverse, moonwalk, mute and solo on its right.
+-- lane's number on its left, reverse, moonwalk, mute, solo and clear on its right.
 for lane = 1, 3 do
 	local top = DISPLAY_OFFSET[2] + 166 + (lane - 1) * 434
 	front["Lane" .. lane .. "Select"] = { offset = { DISPLAY_OFFSET[1] + 61, top }, { path = "Click_Lane_2frames", frames = 2 } }
-	-- Reverse and moonwalk share the first row, mute and solo have one each.
+	-- Reverse and moonwalk share the first row, mute and solo the second.
 	local left = DISPLAY_OFFSET[1] + 2250
 	front["Lane" .. lane .. "Reverse"] = { offset = { left, top }, { path = "Click_Lane_Reverse_2frames", frames = 2 } }
 	front["Lane" .. lane .. "Moonwalk"] = { offset = { left + 160, top }, { path = "Click_Lane_Moonwalk_2frames", frames = 2 } }
-	front["Lane" .. lane .. "Mute"] = { offset = { left, top + 145 }, { path = "Click_Lane_Button_2frames", frames = 2 } }
-	front["Lane" .. lane .. "Solo"] = { offset = { left, top + 290 }, { path = "Click_Lane_Button_2frames", frames = 2 } }
+	front["Lane" .. lane .. "Mute"] = { offset = { left, top + 145 }, { path = "Click_Lane_Half_2frames", frames = 2 } }
+	front["Lane" .. lane .. "Solo"] = { offset = { left + 255, top + 145 }, { path = "Click_Lane_Half_2frames", frames = 2 } }
+	front["Lane" .. lane .. "Clear"] = { offset = { left, top + 290 }, { path = "Click_Lane_Button_2frames", frames = 2 } }
 end
 
 folded_front = {

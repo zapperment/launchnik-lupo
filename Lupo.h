@@ -102,6 +102,7 @@ private:
 		kTakeStep,
 		kOverdubStep,
 		kClearStep,
+		kClearLaneStep,
 		kDuplicateStep
 	};
 
@@ -152,6 +153,8 @@ private:
 	void EndStep();
 	void Undo();
 	void Clear(int iLoop);
+	void ClearLane(int iLoop, int iLane);
+	void ClearFadedLane();
 	void Duplicate(int iSource, int iDestination);
 	void FinishMerge(SLane& ioLane, TJBox_UInt32 iFrames);
 	void FinishCopy(SLane& ioLane, TJBox_UInt32 iFrames);
@@ -204,8 +207,8 @@ private:
 
 	// The step: what it is, the loop it changed; for a take or an overdub its
 	// layer (a slot, or -1), the lane it went into, whether that lane was
-	// empty and whether it was clicked; and what the loop was before a clear
-	// or a duplicate.
+	// empty and whether it was clicked; for a clear of one lane, that lane; and
+	// what the loop was before a clear or a duplicate, or only the lane.
 	EStep fStep;
 	int fStepLoop;
 	int fStepLane;
@@ -213,6 +216,11 @@ private:
 	bool fStepLaneClicked;
 	int fStepLayer;
 	SLoop fStepBefore;
+	// The lane whose CLEAR was clicked, or -1, its loop, and the batches left
+	// for it to fade out in before it is cleared.
+	int fClearLane;
+	int fClearLoop;
+	int fClearBatches;
 	// Memory asked for ahead of a recording, or -1.
 	int fSpare;
 

@@ -59,7 +59,7 @@ for loop = 1, 8 do
 end
 -- The lanes' buttons: DisplayPanel.cpp draws them, these take the clicks.
 for lane = 1, 3 do
-	for button, name in pairs({ Select = "select", Reverse = "reverse", Moonwalk = "moonwalk", Mute = "mute", Solo = "solo" }) do
+	for button, name in pairs({ Select = "select", Reverse = "reverse", Moonwalk = "moonwalk", Mute = "mute", Solo = "solo", Clear = "clear" }) do
 		table.insert(front_widgets, jbox.momentary_button{
 			graphics = { node = "Lane" .. lane .. button },
 			value = "/custom_properties/lane_" .. lane .. "_" .. name .. "_held",
