@@ -54,35 +54,9 @@ unsigned FrameAt(double iPosition, double iLength, unsigned iFrames) {
 	return frame >= iFrames ? iFrames - 1 : static_cast<unsigned>(frame);
 }
 
-int Divisions(int iSize) {
-	if (iSize <= 0) {
-		return 1;
-	}
-	return 1 << (iSize > 4 ? 4 : iSize);
-}
-
-int SliceOf(int iStart, int iDivisions) {
-	if (iDivisions <= 1 || iStart <= 0) {
-		return 0;
-	}
-	if (iStart > 15) {
-		iStart = 15;
-	}
-	return iStart * iDivisions / 16;
-}
-
-double PositionInSlice(double iPosition, double iLength, int iDivisions, int iSlice) {
-	if (iDivisions <= 1) {
-		return PositionInLoop(iPosition, iLength);
-	}
-	if (iSlice < 0) {
-		iSlice = 0;
-	}
-	if (iSlice >= iDivisions) {
-		iSlice = iDivisions - 1;
-	}
-	const double slice = iLength / iDivisions;
-	return iSlice * slice + PositionInLoop(iPosition, slice);
+double Reversed(double iPosition, double iLength, double iFrameLength) {
+	const double position = iLength - iFrameLength - iPosition;
+	return position > 0.0 ? position : 0.0;
 }
 
 }

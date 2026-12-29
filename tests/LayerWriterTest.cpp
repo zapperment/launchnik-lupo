@@ -102,6 +102,32 @@ void TestARestartIsNotFilled() {
 	CHECK(samples[2] == 2.0f);
 }
 
+void TestSkippedFramesAreFilledBackwards() {
+	// In reverse, with a faster song than the loop's recorded tempo.
+	float samples[2 * kFrames];
+	Clear(samples);
+	CLayerWriter writer;
+	writer.Write(samples, kFrames, 5, 1.0f, 1.0f, 1.0f, true);
+	writer.Write(samples, kFrames, 3, 0.5f, 0.5f, 1.0f, true);
+	writer.Write(samples, kFrames, 3, 0.5f, 0.5f, 1.0f, true);
+	CHECK(samples[2 * 5] == 1.0f);
+	CHECK(samples[2 * 4] == 0.5f);
+	CHECK(samples[2 * 3] == 0.5f);
+	CHECK(samples[2 * 2] == 0.0f && samples[2 * 6] == 0.0f);
+}
+
+void TestFillingBackwardsWrapsAtTheStart() {
+	float samples[2 * kFrames];
+	Clear(samples);
+	CLayerWriter writer;
+	writer.Write(samples, kFrames, 0, 1.0f, 1.0f, 1.0f, true);
+	writer.Write(samples, kFrames, 6, 0.5f, 0.5f, 1.0f, true);
+	CHECK(samples[0] == 1.0f);
+	CHECK(samples[2 * 7] == 0.5f);
+	CHECK(samples[2 * 6] == 0.5f);
+	CHECK(samples[2 * 1] == 0.0f);
+}
+
 }
 
 int main() {
@@ -113,5 +139,7 @@ int main() {
 	TestFillingWrapsAtTheEnd();
 	TestAJumpIsNotFilled();
 	TestARestartIsNotFilled();
+	TestSkippedFramesAreFilledBackwards();
+	TestFillingBackwardsWrapsAtTheStart();
 	return ReportChecks("LayerWriterTest");
 }

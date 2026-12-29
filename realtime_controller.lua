@@ -3,7 +3,7 @@ format_version = "1.0"
 -- Memory for loops (docs/adr/0002): the realtime code asks for it by
 -- writing buffer_N_request, as its serial times 4096 plus the 4096-frame
 -- blocks it needs, and 0 blocks to give the memory back.
-local slot_count = 12
+local slot_count = 32
 local block_frames = 4096
 
 rtc_bindings = {
@@ -45,6 +45,11 @@ local notify = {
 }
 for loop = 1, 8 do
 	table.insert(notify, "/custom_properties/loop_" .. loop .. "_held")
+end
+for lane = 1, 3 do
+	for _, button in ipairs({ "select", "reverse", "mute", "solo" }) do
+		table.insert(notify, "/custom_properties/lane_" .. lane .. "_" .. button .. "_held")
+	end
 end
 
 rt_input_setup = {

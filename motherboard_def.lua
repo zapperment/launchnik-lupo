@@ -9,8 +9,6 @@ format_version = "4.0"
 --   RUN, held:                             4
 --   REC, held:                             5
 --   UNDO, held:                            6
---   SIZE (of the slice that plays):        7
---   START (of the slice that plays):       8
 --   loop buttons 1 to 8, held:             11 to 18
 --   film strip frame of the RUN button:    21
 --   film strip frame of the REC button:    22
@@ -18,8 +16,10 @@ format_version = "4.0"
 --   film strip frame of the loop buttons:  24
 --   film strip frames of the meters:      25 (input), 26 (output)
 --   where the display's playhead is:       27
---   memory slots 1 to 12:                  31 to 42
---   requests for memory slots 1 to 12:     51 to 62
+--   lane buttons, held:                    71 to 82 (three lanes each: select,
+--                                          reverse, mute, solo)
+--   memory slots 1 to 32:                  101 to 132
+--   requests for memory slots 1 to 32:     141 to 172
 
 -- A level knob: 0 to 1, where 0.7 is 0 dB, on an x^3 curve, as on Reason's
 -- own devices.
@@ -68,32 +68,16 @@ local document_properties = {
 	run_held = held(4, "text_run"),
 	rec_held = held(5, "text_rec"),
 	undo_held = held(6, "text_undo"),
-	-- The slice of the loop that plays (docs/adr/0008): SIZE cuts the loop
-	-- into 1, 2, 4, 8 or 16 slices, START says where, in sixteenths of the
-	-- loop; the slice is the one that holds that sixteenth.
-	slice_size = jbox.number{
-		property_tag = 7,
-		default = 0,
-		steps = 5,
-		ui_name = jbox.ui_text("text_slice_size"),
-		ui_type = jbox.ui_selector{
-			jbox.ui_text("text_slice_whole"),
-			jbox.ui_text("text_slice_half"),
-			jbox.ui_text("text_slice_quarter"),
-			jbox.ui_text("text_slice_eighth"),
-			jbox.ui_text("text_slice_sixteenth"),
-		},
-	},
-	slice_start = jbox.number{
-		property_tag = 8,
-		default = 0,
-		steps = 16,
-		ui_name = jbox.ui_text("text_slice_start"),
-		ui_type = jbox.ui_linear{ min = 1, max = 16, units = { { template = jbox.ui_text("text_slice_start_template"), decimals = 0 } } },
-	},
 }
 for loop = 1, 8 do
 	document_properties["loop_" .. loop .. "_held"] = held(10 + loop, "text_loop_" .. loop)
+end
+-- The buttons of the selected loop's three lanes (docs/adr/0009).
+for index, button in ipairs({ "select", "reverse", "mute", "solo" }) do
+	for lane = 1, 3 do
+		local name = "lane_" .. lane .. "_" .. button
+		document_properties[name .. "_held"] = held(70 + (index - 1) * 3 + lane, "text_" .. name)
+	end
 end
 
 -- Film strip frames, which the realtime code writes.
@@ -107,11 +91,11 @@ local function frame(tag, name, frames)
 	}
 end
 
--- Memory for loops: twelve slots, each a native object the realtime
+-- Memory for loops: 32 slots, each a native object the realtime
 -- controller makes when the realtime code writes the slot's request
--- (docs/adr/0002 and realtime_controller.lua). Eight loops, the step's
--- layer, one being merged into its loop, and one asked for ahead of a
--- recording fit with room to spare.
+-- (docs/adr/0002 and realtime_controller.lua). Eight loops of
+-- three lanes, the three a duplicate replaced, the step's layer, one being
+-- merged into its lane, and one asked for ahead of a recording fit.
 local rtc_properties = {
 	instance = jbox.native_object{},
 	-- Where the display draws the playhead; only the display touches it,
@@ -145,22 +129,25 @@ local rt_properties = {
 	-- S stopped, A armed or waiting for the next bar, T recording a take,
 	-- O recording an overdub; undo: U or -).
 	display_info = jbox.string{ max_size = 32 },
-	-- Overviews of what the loop keeps and of the step's layer, while that
-	-- is on this loop: 400 characters, '0' silent to 'o' loudest, or none.
-	display_kept = jbox.string{ max_size = 400 },
+	-- Overviews of what the loop's lanes keep, one after the other, and of
+	-- the step's layer, while that is on this loop: 400 characters each, '0'
+	-- silent to 'o' loudest, or none.
+	display_kept = jbox.string{ max_size = 1200 },
 	display_step = jbox.string{ max_size = 400 },
 	-- How long the loop lasts at the current tempo, in microseconds as
 	-- digits, so that the playhead moves on between reports.
 	display_duration = jbox.string{ max_size = 24 },
-	-- The slice that plays, as "divisions;slice" ("1;0" for the whole
-	-- loop), for both displays.
-	display_slice = jbox.string{ max_size = 8 },
+	-- The selected loop's lanes, for both displays: two characters each, '0'
+	-- plus the sum of what is true. The first: 1 reverse is on, 2 muted, 4
+	-- soloed, 8 heard. The second: 1 empty, 2 being recorded into, 4 holds
+	-- the step, 8 the next recording goes into it, 16 plays backwards.
+	display_lanes = jbox.string{ max_size = 6 },
 }
-for slot = 1, 12 do
-	rtc_properties["buffer_" .. slot] = jbox.native_object{ property_tag = 30 + slot }
+for slot = 1, 32 do
+	rtc_properties["buffer_" .. slot] = jbox.native_object{ property_tag = 100 + slot }
 	-- Serial times 4096 plus 4096-frame blocks: as many steps as a number
 	-- may have.
-	rt_properties["buffer_" .. slot .. "_request"] = frame(50 + slot, "text_buffer_request", 4194304)
+	rt_properties["buffer_" .. slot .. "_request"] = frame(140 + slot, "text_buffer_request", 4194304)
 end
 
 custom_properties = jbox.property_set{
@@ -197,16 +184,6 @@ remote_implementation_chart = {
 		internal_name = "Loop Level",
 		short_ui_name = jbox.ui_text("text_loop_level_short"),
 		shortest_ui_name = jbox.ui_text("text_loop_level_shortest"),
-	},
-	["/custom_properties/slice_size"] = {
-		internal_name = "Slice Size",
-		short_ui_name = jbox.ui_text("text_slice_size"),
-		shortest_ui_name = jbox.ui_text("text_slice_size"),
-	},
-	["/custom_properties/slice_start"] = {
-		internal_name = "Slice Start",
-		short_ui_name = jbox.ui_text("text_slice_start"),
-		shortest_ui_name = jbox.ui_text("text_slice_start_shortest"),
 	},
 }
 

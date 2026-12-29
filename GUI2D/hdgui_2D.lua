@@ -19,8 +19,6 @@ local front_widgets = {
 	jbox.analog_knob{ graphics = { node = "InputLevel" }, value = "/custom_properties/input_level" },
 	jbox.analog_knob{ graphics = { node = "LoopLevel" }, value = "/custom_properties/loop_level" },
 	jbox.toggle_button{ graphics = { node = "Thru" }, value = "/custom_properties/thru" },
-	jbox.analog_knob{ graphics = { node = "SliceSize" }, value = "/custom_properties/slice_size" },
-	jbox.analog_knob{ graphics = { node = "SliceStart" }, value = "/custom_properties/slice_start" },
 	jbox.sequence_meter{ graphics = { node = "InMeter" }, value = "/custom_properties/in_meter_frame" },
 	jbox.sequence_meter{ graphics = { node = "OutMeter" }, value = "/custom_properties/out_meter_frame" },
 	-- The display and its playhead, drawn by DisplayPanel.cpp, which finds
@@ -32,7 +30,7 @@ local front_widgets = {
 		display_width_pixels = 562,
 		display_height_pixels = 299,
 		display_id = 1,
-		values = { "/custom_properties/display_info", "/custom_properties/display_kept", "/custom_properties/display_step", "/custom_properties/display_slice" },
+		values = { "/custom_properties/display_info", "/custom_properties/display_kept", "/custom_properties/display_step", "/custom_properties/display_lanes" },
 		show_remote_box = false,
 		show_automation_rect = false,
 	},
@@ -42,7 +40,7 @@ local front_widgets = {
 		display_width_pixels = 562,
 		display_height_pixels = 299,
 		display_id = 2,
-		values = { "/custom_properties/display_position", "/custom_properties/display_duration", "/custom_properties/playhead", "/custom_properties/display_slice" },
+		values = { "/custom_properties/display_position", "/custom_properties/display_duration", "/custom_properties/playhead", "/custom_properties/display_lanes" },
 		show_remote_box = false,
 		show_automation_rect = false,
 	},
@@ -52,6 +50,15 @@ for loop = 1, 8 do
 		graphics = { node = "LoopClick" .. loop },
 		value = "/custom_properties/loop_" .. loop .. "_held",
 	})
+end
+-- The lanes' buttons: DisplayPanel.cpp draws them, these take the clicks.
+for lane = 1, 3 do
+	for button, name in pairs({ Select = "select", Reverse = "reverse", Mute = "mute", Solo = "solo" }) do
+		table.insert(front_widgets, jbox.momentary_button{
+			graphics = { node = "Lane" .. lane .. button },
+			value = "/custom_properties/lane_" .. lane .. "_" .. name .. "_held",
+		})
+	end
 end
 
 front = jbox.panel{

@@ -82,6 +82,9 @@ CLupo::CLupo(TJBox_Float64 iSampleRate)
 	  fPreviousPosition(0.0),
 	  fStep(kNoStep),
 	  fStepLoop(-1),
+	  fStepLane(0),
+	  fStepLaneWasEmpty(false),
+	  fStepLaneClicked(false),
 	  fStepLayer(-1),
 	  fSpare(-1),
 	  fRecording(false),
@@ -102,11 +105,12 @@ CLupo::CLupo(TJBox_Float64 iSampleRate)
 	  fDisplayKept(JBox_MakePropertyRef(fCustomProperties, "display_kept")),
 	  fDisplayStep(JBox_MakePropertyRef(fCustomProperties, "display_step")),
 	  fDisplayDuration(JBox_MakePropertyRef(fCustomProperties, "display_duration")),
-	  fDisplaySlice(JBox_MakePropertyRef(fCustomProperties, "display_slice")),
+	  fDisplayLanes(JBox_MakePropertyRef(fCustomProperties, "display_lanes")),
 	  // Not what any string can be, so the first writes happen.
 	  fShownKeptLength(-1),
 	  fShownStepLength(-1),
 	  fShownDuration(-1),
+	  fShownLanesLength(-1),
 	  fShownPosition(-1),
 	  fBatchesSinceDisplay(0),
 	  // 30 ms, to stay clear of the host's 25.
@@ -121,6 +125,11 @@ CLupo::CLupo(TJBox_Float64 iSampleRate)
 	  fLastLoopLightFrame(-1) {
 	std::memset(fStepPeaks, 0, sizeof(fStepPeaks));
 	std::memset(fShownInfo, 0, sizeof(fShownInfo));
+	for (int lane = 0; lane < Lanes::kCount; ++lane) {
+		fLaneGain[lane] = 1.0f;
+		fFadingGain[lane] = 1.0f;
+		fLaneTurn[lane] = 0;
+	}
 }
 
 void CLupo::RenderBatch(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 iDiffCount) {
@@ -162,7 +171,9 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 		}
 		// Only the buttons are pressed; other properties, such as the
 		// bypass fader, which is a number, are read where they are used.
-		bool button = diff.fPropertyTag == kRunHeldTag || diff.fPropertyTag == kRecHeldTag ||
+		bool laneButton = diff.fPropertyTag >= kLaneHeldTag &&
+			diff.fPropertyTag < kLaneHeldTag + kLaneButtonCount * Lanes::kCount;
+		bool button = laneButton || diff.fPropertyTag == kRunHeldTag || diff.fPropertyTag == kRecHeldTag ||
 			diff.fPropertyTag == kUndoHeldTag ||
 			(diff.fPropertyTag >= kLoopHeldTag && diff.fPropertyTag < kLoopHeldTag + 8);
 		if (diff.fObjectRef != fCustomProperties || !button || !IsPress(diff)) {
@@ -187,6 +198,10 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 		}
 		else if (diff.fPropertyTag == kUndoHeldTag) {
 			fUndoClicked = true;
+		}
+		else if (laneButton) {
+			const int which = static_cast<int>(diff.fPropertyTag - kLaneHeldTag);
+			ClickLane(which / Lanes::kCount, which % Lanes::kCount);
 		}
 		else {
 			clicked = static_cast<int>(diff.fPropertyTag - kLoopHeldTag);
@@ -273,10 +288,12 @@ void CLupo::UpdateSlots() {
 				fSpare = -1;
 			}
 			for (SLoop& loop : fLoops) {
-				if (loop.fBase == slot) {
-					loop.fBase = -1;
-					ReleaseLoop(loop);
-					loop = SLoop();
+				for (SLane& lane : loop.fLanes) {
+					if (lane.fBase == slot) {
+						lane.fBase = -1;
+						ReleaseLane(lane);
+						lane = SLane();
+					}
 				}
 			}
 			continue;
@@ -343,10 +360,16 @@ void CLupo::FreeSlot(int iSlot) {
 		static_cast<TJBox_Float64>(slot.fSerial * kBlockFrames));
 }
 
+void CLupo::ReleaseLane(SLane& ioLane) {
+	Release(ioLane.fBase);
+	Release(ioLane.fMerging);
+	Release(ioLane.fCopyFrom);
+}
+
 void CLupo::ReleaseLoop(SLoop& ioLoop) {
-	Release(ioLoop.fBase);
-	Release(ioLoop.fMerging);
-	Release(ioLoop.fCopyFrom);
+	for (SLane& lane : ioLoop.fLanes) {
+		ReleaseLane(lane);
+	}
 }
 
 bool CLupo::IsReady(int iSlot) const {
@@ -383,35 +406,101 @@ int CLupo::TakeSpare(TJBox_UInt32 iFrames) {
 
 // A loop is empty until a take starts in it.
 bool CLupo::IsEmpty(int iLoop) const {
-	const SLoop& loop = fLoops[iLoop];
-	return loop.fBase < 0 && loop.fMerging < 0 && loop.fCopyFrom < 0 &&
-		!(fStep == kTakeStep && fStepLoop == iLoop);
+	for (int lane = 0; lane < Lanes::kCount; ++lane) {
+		if (!IsLaneEmpty(iLoop, lane)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool CLupo::IsLaneEmpty(int iLoop, int iLane) const {
+	const SLane& lane = fLoops[iLoop].fLanes[iLane];
+	return lane.fBase < 0 && lane.fMerging < 0 && lane.fCopyFrom < 0 &&
+		!((fStep == kTakeStep || fStep == kOverdubStep) && fStepLoop == iLoop && fStepLane == iLane);
+}
+
+// The lane the next recording into loop iLoop goes into.
+int CLupo::NextLane(int iLoop) const {
+	bool empty[Lanes::kCount];
+	for (int lane = 0; lane < Lanes::kCount; ++lane) {
+		empty[lane] = IsLaneEmpty(iLoop, lane);
+	}
+	return Lanes::Next(empty, fLoops[iLoop].fSelected, fLoops[iLoop].fClicked);
+}
+
+bool CLupo::IsHeard(int iLoop, int iLane) const {
+	bool muted[Lanes::kCount];
+	bool soloed[Lanes::kCount];
+	for (int lane = 0; lane < Lanes::kCount; ++lane) {
+		muted[lane] = fLoops[iLoop].fLanes[lane].fMuted;
+		soloed[lane] = fLoops[iLoop].fLanes[lane].fSoloed;
+	}
+	return Lanes::IsHeard(muted, soloed, iLane);
+}
+
+// Also during the fade after a recording.
+bool CLupo::IsRecordingInto(int iLoop, int iLane) const {
+	return (fRecording || (fRunning && fFadeOut > 0)) && fStepLoop == iLoop && fStepLane == iLane;
+}
+
+// A click on a button of one of the selected loop's lanes. Selecting a lane
+// that was clicked already leaves the choice to the device again.
+void CLupo::ClickLane(int iButton, int iLane) {
+	const int loopIndex = fSelection.Selected();
+	if (loopIndex < 0) {
+		return;
+	}
+	SLoop& loop = fLoops[loopIndex];
+	SLane& lane = loop.fLanes[iLane];
+	switch (iButton) {
+	case kLaneSelect:
+		loop.fClicked = !(loop.fClicked && loop.fSelected == iLane);
+		loop.fSelected = iLane;
+		break;
+	case kLaneReverse:
+		lane.fReverseWanted = !lane.fReverseWanted;
+		break;
+	case kLaneMute:
+		lane.fMuted = !lane.fMuted;
+		break;
+	case kLaneSolo:
+		lane.fSoloed = !lane.fSoloed;
+		break;
+	default:
+		break;
+	}
+}
+
+// Lanes whose reverse button was clicked turn round, fading over if they are
+// heard, unless they are being recorded into.
+void CLupo::TurnLanes() {
+	for (int loop = 0; loop < 8; ++loop) {
+		for (int lane = 0; lane < Lanes::kCount; ++lane) {
+			SLane& each = fLoops[loop].fLanes[lane];
+			if (each.fReversed == each.fReverseWanted || IsRecordingInto(loop, lane)) {
+				continue;
+			}
+			each.fReversed = each.fReverseWanted;
+			if (loop == fVoiceLoop) {
+				fLaneTurn[lane] = fFadeFrames;
+			}
+		}
+	}
 }
 
 TJBox_Float64 CLupo::LoopLength(int iLoop) const {
 	return fLoops[iLoop].fBars * fBarLength;
 }
 
-// The slice SIZE and START say, for any loop but one that is still having
-// its take recorded: a take always fills the whole loop (docs/adr/0008).
-// A take that has ended is still the step, for UNDO, but plays its slice.
-CLupo::SSlice CLupo::SliceFor(int iLoop) const {
-	SSlice slice;
-	const bool takeRecording = fStep == kTakeStep && fStepLoop == iLoop && (fRecording || fFadeOut > 0);
-	if (iLoop < 0 || takeRecording) {
-		return slice;
-	}
-	const int size = static_cast<int>(JBox_LoadMOMPropertyAsNumber(fCustomProperties, kSliceSizeTag) + 0.5);
-	const int start = static_cast<int>(JBox_LoadMOMPropertyAsNumber(fCustomProperties, kSliceStartTag) + 0.5);
-	slice.fDivisions = LoopClock::Divisions(size);
-	slice.fIndex = LoopClock::SliceOf(start, slice.fDivisions);
-	return slice;
-}
-
-// Where in loop iLoop, as ticks from its start, slice iSlice of it plays at
-// song position iPosition.
-TJBox_Float64 CLupo::PositionIn(int iLoop, TJBox_Float64 iPosition, const SSlice& iSlice) const {
-	return LoopClock::PositionInSlice(iPosition, LoopLength(iLoop), iSlice.fDivisions, iSlice.fIndex);
+// Where in loop iLoop, as ticks from its start, a lane plays at song
+// position iPosition. Backwards, it stays in step with the song: the loop's
+// end is heard where its start would be (docs/adr/0009).
+TJBox_Float64 CLupo::PositionIn(int iLoop, TJBox_Float64 iPosition, bool iReversed) const {
+	const TJBox_Float64 length = LoopLength(iLoop);
+	const TJBox_Float64 position = LoopClock::PositionInLoop(iPosition, length);
+	const TJBox_UInt32 frames = fLoops[iLoop].fFrames;
+	return iReversed && frames > 0 ? LoopClock::Reversed(position, length, length / frames) : position;
 }
 
 TJBox_UInt32 CLupo::FramesFor(int iBars) const {
@@ -420,8 +509,8 @@ TJBox_UInt32 CLupo::FramesFor(int iBars) const {
 	return frames > most ? most : frames;
 }
 
-// Starts a take, in an empty loop, or an overdub in the selected loop; the
-// step before is kept.
+// Starts a take, in an empty loop, or an overdub in the selected loop, in its
+// next lane; the step before is kept.
 void CLupo::StartRecording(ESource iSource, int iBars) {
 	int loopIndex = fSelection.Selected();
 	if (loopIndex < 0) {
@@ -437,9 +526,15 @@ void CLupo::StartRecording(ESource iSource, int iBars) {
 	if (loop.fFrames == 0) {
 		return;
 	}
+	const int lane = NextLane(loopIndex);
+	fStepLaneWasEmpty = IsLaneEmpty(loopIndex, lane);
 	fStep = take ? kTakeStep : kOverdubStep;
 	std::memset(fStepPeaks, 0, sizeof(fStepPeaks));
 	fStepLoop = loopIndex;
+	fStepLane = lane;
+	fStepLaneClicked = loop.fClicked;
+	loop.fSelected = lane;
+	loop.fClicked = false;
 	fStepLayer = TakeSpare(loop.fFrames);
 	fRecording = true;
 	fSource = iSource;
@@ -450,6 +545,7 @@ void CLupo::StartRecording(ESource iSource, int iBars) {
 	fFadeIn = 0;
 	fFadeOut = 0;
 	Trace(take ? "Lupo: take into loop ^0" : "Lupo: overdub onto loop ^0", loopIndex + 1);
+	Trace("Lupo: into lane ^0", lane + 1);
 }
 
 // Recording ends; with iFadeOut, it records on for a short fade, so that its
@@ -461,9 +557,9 @@ void CLupo::StopRecording(bool iFadeOut) {
 	JBOX_TRACE("Lupo: recording stops");
 }
 
-// The step is kept: a take's layer becomes its loop, an overdub's is added
-// to its loop from now on, a piece per batch, and what a clear or a
-// duplicate replaced is let go of.
+// The step is kept: a layer recorded into an empty lane becomes the lane, one
+// recorded onto a lane is added to it from now on, a piece per batch, and
+// what a clear or a duplicate replaced is let go of.
 void CLupo::EndStep() {
 	fFadeOut = 0;
 	if (fStep == kNoStep) {
@@ -475,20 +571,21 @@ void CLupo::EndStep() {
 		fStepBefore = SLoop();
 	}
 	else if (IsReady(fStepLayer)) {
-		if (fStep == kTakeStep) {
-			loop.fBase = fStepLayer;
-			std::memcpy(loop.fPeaks, fStepPeaks, sizeof(fStepPeaks));
+		SLane& lane = loop.fLanes[fStepLane];
+		if (fStepLaneWasEmpty) {
+			lane.fBase = fStepLayer;
+			std::memcpy(lane.fPeaks, fStepPeaks, sizeof(fStepPeaks));
 		}
 		else {
-			if (loop.fMerging >= 0) {
-				FinishMerge(loop);
+			if (lane.fMerging >= 0) {
+				FinishMerge(lane, loop.fFrames);
 			}
-			loop.fMerging = fStepLayer;
-			loop.fMerged = 0;
+			lane.fMerging = fStepLayer;
+			lane.fMerged = 0;
 			// Near enough: the loudest of the two, not of their sum.
 			for (int column = 0; column < kColumns; ++column) {
-				if (fStepPeaks[column] > loop.fPeaks[column]) {
-					loop.fPeaks[column] = fStepPeaks[column];
+				if (fStepPeaks[column] > lane.fPeaks[column]) {
+					lane.fPeaks[column] = fStepPeaks[column];
 				}
 			}
 		}
@@ -531,6 +628,11 @@ void CLupo::Undo() {
 		if (fStep == kTakeStep) {
 			loop = SLoop();
 		}
+		else {
+			// The next recording goes into the same lane again.
+			loop.fSelected = fStepLane;
+			loop.fClicked = fStepLaneClicked;
+		}
 	}
 	Trace("Lupo: undo in loop ^0", fStepLoop + 1);
 	fStep = kNoStep;
@@ -568,11 +670,13 @@ void CLupo::Duplicate(int iSource, int iDestination) {
 	}
 	EndStep();
 	SLoop& source = fLoops[iSource];
-	if (source.fMerging >= 0) {
-		FinishMerge(source);
-	}
-	if (source.fCopyFrom >= 0) {
-		FinishCopy(source);
+	for (SLane& lane : source.fLanes) {
+		if (lane.fMerging >= 0) {
+			FinishMerge(lane, source.fFrames);
+		}
+		if (lane.fCopyFrom >= 0) {
+			FinishCopy(lane, source.fFrames);
+		}
 	}
 	if (IsEmpty(iSource) && IsEmpty(iDestination)) {
 		return;
@@ -580,88 +684,107 @@ void CLupo::Duplicate(int iSource, int iDestination) {
 	fStep = kDuplicateStep;
 	fStepLoop = iDestination;
 	fStepBefore = fLoops[iDestination];
-	// A source still being copied itself, its memory not yet there, is
-	// copied from what it is a copy of.
-	int from = source.fCopyFrom >= 0 ? source.fCopyFrom : source.fBase;
 	SLoop copy;
-	if (IsReady(from)) {
+	bool copied = false;
+	for (int lane = 0; lane < Lanes::kCount; ++lane) {
+		const SLane& original = source.fLanes[lane];
+		SLane& each = copy.fLanes[lane];
+		each.fReversed = original.fReversed;
+		each.fReverseWanted = original.fReverseWanted;
+		each.fMuted = original.fMuted;
+		each.fSoloed = original.fSoloed;
+		// A source still being copied itself, its memory not yet there, is
+		// copied from what it is a copy of.
+		const int from = original.fCopyFrom >= 0 ? original.fCopyFrom : original.fBase;
+		if (IsReady(from)) {
+			each.fBase = RequestSlot(source.fFrames);
+			each.fCopyFrom = from;
+			Use(from);
+			std::memcpy(each.fPeaks, original.fPeaks, sizeof(each.fPeaks));
+			copied = true;
+		}
+	}
+	if (copied) {
 		copy.fFrames = source.fFrames;
 		copy.fBars = source.fBars;
-		copy.fBase = RequestSlot(source.fFrames);
-		copy.fCopyFrom = from;
-		Use(from);
-		std::memcpy(copy.fPeaks, source.fPeaks, sizeof(copy.fPeaks));
+		copy.fSelected = source.fSelected;
+	}
+	else {
+		copy = SLoop();
 	}
 	fLoops[iDestination] = copy;
 	TJBox_Value values[] = { JBox_MakeNumber(iSource + 1), JBox_MakeNumber(iDestination + 1) };
 	JBOX_TRACEVALUES("Lupo: duplicate loop ^0 onto loop ^1", values, 2);
 }
 
-void CLupo::FinishMerge(SLoop& ioLoop) {
+void CLupo::FinishMerge(SLane& ioLane, TJBox_UInt32 iFrames) {
 	// An overdub on a duplicate is added once the copy is done.
-	if (ioLoop.fCopyFrom >= 0) {
-		FinishCopy(ioLoop);
+	if (ioLane.fCopyFrom >= 0) {
+		FinishCopy(ioLane, iFrames);
 	}
-	if (IsReady(ioLoop.fBase) && IsReady(ioLoop.fMerging)) {
-		float* base = fSlots[ioLoop.fBase].fBuffer->Samples();
-		const float* layer = fSlots[ioLoop.fMerging].fBuffer->Samples();
-		for (TJBox_UInt32 i = 2 * ioLoop.fMerged; i < 2 * ioLoop.fFrames; ++i) {
+	if (IsReady(ioLane.fBase) && IsReady(ioLane.fMerging)) {
+		float* base = fSlots[ioLane.fBase].fBuffer->Samples();
+		const float* layer = fSlots[ioLane.fMerging].fBuffer->Samples();
+		for (TJBox_UInt32 i = 2 * ioLane.fMerged; i < 2 * iFrames; ++i) {
 			base[i] += layer[i];
 		}
 	}
-	Release(ioLoop.fMerging);
-	ioLoop.fMerging = -1;
-	ioLoop.fMerged = 0;
+	Release(ioLane.fMerging);
+	ioLane.fMerging = -1;
+	ioLane.fMerged = 0;
 }
 
-// Copies a duplicate's source into its memory up to iEnd.
-void CLupo::CopyPiece(SLoop& ioLoop, TJBox_UInt32 iEnd) {
-	if (!IsReady(ioLoop.fBase) || !IsReady(ioLoop.fCopyFrom)) {
+// Copies a duplicate's source into its memory up to iEnd of iFrames.
+void CLupo::CopyPiece(SLane& ioLane, TJBox_UInt32 iEnd, TJBox_UInt32 iFrames) {
+	if (!IsReady(ioLane.fBase) || !IsReady(ioLane.fCopyFrom)) {
 		return;
 	}
-	float* copy = fSlots[ioLoop.fBase].fBuffer->Samples();
-	const float* source = fSlots[ioLoop.fCopyFrom].fBuffer->Samples();
-	for (TJBox_UInt32 i = 2 * ioLoop.fCopied; i < 2 * iEnd; ++i) {
+	float* copy = fSlots[ioLane.fBase].fBuffer->Samples();
+	const float* source = fSlots[ioLane.fCopyFrom].fBuffer->Samples();
+	for (TJBox_UInt32 i = 2 * ioLane.fCopied; i < 2 * iEnd; ++i) {
 		copy[i] = source[i];
 	}
-	ioLoop.fCopied = iEnd;
-	if (iEnd >= ioLoop.fFrames) {
-		Release(ioLoop.fCopyFrom);
-		ioLoop.fCopyFrom = -1;
-		ioLoop.fCopied = 0;
+	ioLane.fCopied = iEnd;
+	if (iEnd >= iFrames) {
+		Release(ioLane.fCopyFrom);
+		ioLane.fCopyFrom = -1;
+		ioLane.fCopied = 0;
 	}
 }
 
-void CLupo::FinishCopy(SLoop& ioLoop) {
-	CopyPiece(ioLoop, ioLoop.fFrames);
+void CLupo::FinishCopy(SLane& ioLane, TJBox_UInt32 iFrames) {
+	CopyPiece(ioLane, iFrames, iFrames);
 }
 
-// Adds a piece of each overdub being kept to its loop, and copies a piece of
-// each duplicate.
+// One batch's worth of adding overdubs to their lanes and of copying
+// duplicates, for one lane at a time.
 void CLupo::Merge() {
 	for (SLoop& loop : fLoops) {
-		if (loop.fCopyFrom >= 0) {
-			TJBox_UInt32 end = loop.fCopied + kMergeFrames;
-			CopyPiece(loop, end < loop.fFrames ? end : loop.fFrames);
-			continue;
+		for (SLane& lane : loop.fLanes) {
+			if (lane.fCopyFrom >= 0) {
+				if (!IsReady(lane.fBase) || !IsReady(lane.fCopyFrom)) {
+					continue;
+				}
+				const TJBox_UInt32 end = lane.fCopied + kMergeFrames;
+				CopyPiece(lane, end < loop.fFrames ? end : loop.fFrames, loop.fFrames);
+				return;
+			}
+			if (lane.fMerging < 0 || !IsReady(lane.fBase) || !IsReady(lane.fMerging)) {
+				continue;
+			}
+			const TJBox_UInt32 end = lane.fMerged + kMergeFrames;
+			if (end >= loop.fFrames) {
+				FinishMerge(lane, loop.fFrames);
+				return;
+			}
+			float* base = fSlots[lane.fBase].fBuffer->Samples();
+			const float* layer = fSlots[lane.fMerging].fBuffer->Samples();
+			for (TJBox_UInt32 i = 2 * lane.fMerged; i < 2 * end; ++i) {
+				base[i] += layer[i];
+			}
+			lane.fMerged = end;
+			return;
 		}
-		if (loop.fMerging < 0) {
-			continue;
-		}
-		if (!IsReady(loop.fBase) || !IsReady(loop.fMerging)) {
-			continue;
-		}
-		TJBox_UInt32 end = loop.fMerged + kMergeFrames;
-		if (end >= loop.fFrames) {
-			FinishMerge(loop);
-			continue;
-		}
-		float* base = fSlots[loop.fBase].fBuffer->Samples();
-		const float* layer = fSlots[loop.fMerging].fBuffer->Samples();
-		for (TJBox_UInt32 i = 2 * loop.fMerged; i < 2 * end; ++i) {
-			base[i] += layer[i];
-		}
-		loop.fMerged = end;
 	}
 }
 
@@ -697,57 +820,43 @@ void CLupo::UpdatePosition() {
 		if (fVoiceLoop >= 0 && fWasRunning) {
 			fFadingLoop = fVoiceLoop;
 			fFadingPosition = expected;
-			fFadingSlice = fVoiceSlice;
+			std::memcpy(fFadingGain, fLaneGain, sizeof(fFadingGain));
 			fFadingLeft = fFadeFrames;
 		}
 		fVoiceLoop = loop;
-		fVoiceSlice = SliceFor(loop);
 		fVoiceFade = 0;
+		for (int lane = 0; lane < Lanes::kCount; ++lane) {
+			fLaneGain[lane] = loop >= 0 && IsHeard(loop, lane) ? 1.0f : 0.0f;
+			fLaneTurn[lane] = 0;
+		}
 		if (fRecording) {
 			fWriter.Restart();
 		}
 	}
-	else {
-		// SIZE or START turned, or a take just ended: the slice changes at
-		// once, fading over like a new loop (docs/adr/0008).
-		const SSlice slice = SliceFor(loop);
-		if (slice != fVoiceSlice) {
-			if (fVoiceLoop >= 0) {
-				fFadingLoop = fVoiceLoop;
-				fFadingPosition = fPosition;
-				fFadingSlice = fVoiceSlice;
-				fFadingLeft = fFadeFrames;
-				fVoiceFade = 0;
-			}
-			fVoiceSlice = slice;
-			if (fRecording) {
-				fWriter.Restart();
-			}
-		}
-	}
+	TurnLanes();
 }
 
-// What a loop holds at a frame, apart from the step's layer.
-float CLupo::KeptSampleAt(const SLoop& iLoop, TJBox_UInt32 iFrame, int iChannel) {
+// What a lane holds at a frame, apart from the step's layer.
+float CLupo::KeptSampleAt(const SLane& iLane, TJBox_UInt32 iFrame, int iChannel) {
 	float sample = 0.0f;
-	if (iLoop.fCopyFrom >= 0 && iFrame >= iLoop.fCopied) {
+	if (iLane.fCopyFrom >= 0 && iFrame >= iLane.fCopied) {
 		// Not copied yet: the source's memory, until the copy has its own.
-		if (IsReady(iLoop.fCopyFrom)) {
-			sample += fSlots[iLoop.fCopyFrom].fBuffer->Samples()[2 * iFrame + iChannel];
+		if (IsReady(iLane.fCopyFrom)) {
+			sample += fSlots[iLane.fCopyFrom].fBuffer->Samples()[2 * iFrame + iChannel];
 		}
 	}
-	else if (IsReady(iLoop.fBase)) {
-		sample += fSlots[iLoop.fBase].fBuffer->Samples()[2 * iFrame + iChannel];
+	else if (IsReady(iLane.fBase)) {
+		sample += fSlots[iLane.fBase].fBuffer->Samples()[2 * iFrame + iChannel];
 	}
-	if (iFrame >= iLoop.fMerged && IsReady(iLoop.fMerging)) {
-		sample += fSlots[iLoop.fMerging].fBuffer->Samples()[2 * iFrame + iChannel];
+	if (iFrame >= iLane.fMerged && IsReady(iLane.fMerging)) {
+		sample += fSlots[iLane.fMerging].fBuffer->Samples()[2 * iFrame + iChannel];
 	}
 	return sample;
 }
 
-float CLupo::SampleAt(const SLoop& iLoop, int iLoopIndex, TJBox_UInt32 iFrame, int iChannel) {
-	float sample = KeptSampleAt(iLoop, iFrame, iChannel);
-	if (iLoopIndex == fStepLoop && IsReady(fStepLayer)) {
+float CLupo::SampleAt(int iLoop, int iLane, TJBox_UInt32 iFrame, int iChannel) {
+	float sample = KeptSampleAt(fLoops[iLoop].fLanes[iLane], iFrame, iChannel);
+	if (iLoop == fStepLoop && iLane == fStepLane && IsReady(fStepLayer)) {
 		sample += fSlots[fStepLayer].fBuffer->Samples()[2 * iFrame + iChannel];
 	}
 	return sample;
@@ -755,35 +864,35 @@ float CLupo::SampleAt(const SLoop& iLoop, int iLoopIndex, TJBox_UInt32 iFrame, i
 
 // A loop plays as fast as the song's tempo is to the tempo it was recorded
 // at, like tape (docs/adr/0005).
-void CLupo::Read(int iLoopIndex, TJBox_Float64 iPosition, const SSlice& iSlice, float& oLeft, float& oRight) {
+void CLupo::Read(int iLoop, int iLane, TJBox_Float64 iPosition, bool iReversed, float& oLeft, float& oRight) {
 	oLeft = 0.0f;
 	oRight = 0.0f;
-	if (iLoopIndex < 0) {
+	if (iLoop < 0) {
 		return;
 	}
-	const SLoop& loop = fLoops[iLoopIndex];
-	const TJBox_Float64 length = LoopLength(iLoopIndex);
-	if (loop.fFrames == 0 || length <= 0.0) {
+	const TJBox_UInt32 frames = fLoops[iLoop].fFrames;
+	const TJBox_Float64 length = LoopLength(iLoop);
+	if (frames == 0 || length <= 0.0 || IsLaneEmpty(iLoop, iLane)) {
 		return;
 	}
-	const TJBox_Float64 position = PositionIn(iLoopIndex, iPosition, iSlice);
-	const TJBox_Float64 recordedTicksPerFrame = length / loop.fFrames;
+	const TJBox_Float64 position = PositionIn(iLoop, iPosition, iReversed);
+	const TJBox_Float64 recordedTicksPerFrame = length / frames;
 	const TJBox_Float64 speed = fTicksPerFrame / recordedTicksPerFrame;
 	if (std::fabs(speed - 1.0) < kSameTempo) {
-		TJBox_UInt32 frame = LoopClock::FrameAt(position, length, loop.fFrames);
-		oLeft = SampleAt(loop, iLoopIndex, frame, 0);
-		oRight = SampleAt(loop, iLoopIndex, frame, 1);
+		TJBox_UInt32 frame = LoopClock::FrameAt(position, length, frames);
+		oLeft = SampleAt(iLoop, iLane, frame, 0);
+		oRight = SampleAt(iLoop, iLane, frame, 1);
 		return;
 	}
 	const TJBox_Float64 exact = position / recordedTicksPerFrame;
 	TJBox_UInt32 first = static_cast<TJBox_UInt32>(exact);
-	if (first >= loop.fFrames) {
-		first = loop.fFrames - 1;
+	if (first >= frames) {
+		first = frames - 1;
 	}
 	const float part = static_cast<float>(exact - first);
-	const TJBox_UInt32 second = first + 1 < loop.fFrames ? first + 1 : 0;
-	oLeft = SampleAt(loop, iLoopIndex, first, 0) * (1.0f - part) + SampleAt(loop, iLoopIndex, second, 0) * part;
-	oRight = SampleAt(loop, iLoopIndex, first, 1) * (1.0f - part) + SampleAt(loop, iLoopIndex, second, 1) * part;
+	const TJBox_UInt32 second = first + 1 < frames ? first + 1 : 0;
+	oLeft = SampleAt(iLoop, iLane, first, 0) * (1.0f - part) + SampleAt(iLoop, iLane, second, 0) * part;
+	oRight = SampleAt(iLoop, iLane, first, 1) * (1.0f - part) + SampleAt(iLoop, iLane, second, 1) * part;
 }
 
 // Off: nothing comes out. Bypassed: the input, unchanged, as for any Reason
@@ -827,6 +936,11 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 	if (fRunning && (fStartAtBar || fStopAtBar)) {
 		barStart = LoopClock::BarStart(fPosition, fTicksPerFrame, fBarLength, kBatchSize);
 	}
+	bool heard[Lanes::kCount] = {};
+	for (int lane = 0; lane < Lanes::kCount; ++lane) {
+		heard[lane] = fVoiceLoop >= 0 && IsHeard(fVoiceLoop, lane);
+	}
+	const float fadeStep = 1.0f / fFadeFrames;
 	TJBox_AudioSample outLeft[kBatchSize];
 	TJBox_AudioSample outRight[kBatchSize];
 	float inPeak = 0.0f;
@@ -847,21 +961,44 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 		float loopLeft;
 		float loopRight;
 		if (fVoiceLoop >= 0) {
-			Read(fVoiceLoop, position, fVoiceSlice, loopLeft, loopRight);
 			float fade = fVoiceFade < fFadeFrames ? static_cast<float>(fVoiceFade) / fFadeFrames : 1.0f;
 			if (fVoiceFade < fFadeFrames) {
 				++fVoiceFade;
 			}
-			left += loopLeft * loopGain * fade;
-			right += loopRight * loopGain * fade;
+			for (int lane = 0; lane < Lanes::kCount; ++lane) {
+				float& gain = fLaneGain[lane];
+				gain = heard[lane] ? std::fmin(gain + fadeStep, 1.0f) : std::fmax(gain - fadeStep, 0.0f);
+				if (gain <= 0.0f) {
+					fLaneTurn[lane] = 0;
+					continue;
+				}
+				const bool reversed = fLoops[fVoiceLoop].fLanes[lane].fReversed;
+				Read(fVoiceLoop, lane, position, reversed, loopLeft, loopRight);
+				if (fLaneTurn[lane] > 0) {
+					float oldLeft;
+					float oldRight;
+					Read(fVoiceLoop, lane, position, !reversed, oldLeft, oldRight);
+					const float old = static_cast<float>(fLaneTurn[lane]) / fFadeFrames;
+					--fLaneTurn[lane];
+					loopLeft += (oldLeft - loopLeft) * old;
+					loopRight += (oldRight - loopRight) * old;
+				}
+				left += loopLeft * loopGain * fade * gain;
+				right += loopRight * loopGain * fade * gain;
+			}
 		}
 		if (fFadingLeft > 0) {
-			Read(fFadingLoop, fFadingPosition, fFadingSlice, loopLeft, loopRight);
 			float fade = static_cast<float>(fFadingLeft) / fFadeFrames;
 			--fFadingLeft;
+			for (int lane = 0; lane < Lanes::kCount; ++lane) {
+				if (fFadingGain[lane] <= 0.0f) {
+					continue;
+				}
+				Read(fFadingLoop, lane, fFadingPosition, fLoops[fFadingLoop].fLanes[lane].fReversed, loopLeft, loopRight);
+				left += loopLeft * loopGain * fade * fFadingGain[lane];
+				right += loopRight * loopGain * fade * fFadingGain[lane];
+			}
 			fFadingPosition += fTicksPerFrame;
-			left += loopLeft * loopGain * fade;
-			right += loopRight * loopGain * fade;
 		}
 		outLeft[i] = left;
 		outRight[i] = right;
@@ -883,12 +1020,12 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 				--fFadeOut;
 			}
 			const TJBox_Float64 length = LoopLength(fStepLoop);
-			// An overdub goes onto the slice that is heard; a take fills
-			// the whole loop (SliceFor).
-			const SSlice slice = fStepLoop == fVoiceLoop ? fVoiceSlice : SliceFor(fStepLoop);
-			TJBox_UInt32 frame = LoopClock::FrameAt(PositionIn(fStepLoop, position, slice), length, loop.fFrames);
+			// Into a reversed lane it is recorded backwards, so that it is
+			// heard the way it was played.
+			const bool reversed = loop.fLanes[fStepLane].fReversed;
+			TJBox_UInt32 frame = LoopClock::FrameAt(PositionIn(fStepLoop, position, reversed), length, loop.fFrames);
 			float* layer = fSlots[fStepLayer].fBuffer->Samples();
-			fWriter.Write(layer, loop.fFrames, frame, inLeft[i], inRight[i], gain);
+			fWriter.Write(layer, loop.fFrames, frame, inLeft[i], inRight[i], gain, reversed);
 			NotePeak(fStepPeaks, loop.fFrames, frame, layer[2 * frame], layer[2 * frame + 1]);
 		}
 	}
@@ -984,10 +1121,10 @@ void CLupo::StoreDisplay() {
 		std::memcpy(fShownInfo, info, at + 1);
 	}
 
-	char kept[kColumns];
-	const int keptLength = empty ? 0 : kColumns;
+	char kept[Lanes::kCount * kColumns];
+	const int keptLength = empty ? 0 : Lanes::kCount * kColumns;
 	for (int column = 0; column < keptLength; ++column) {
-		kept[column] = static_cast<char>('0' + loop->fPeaks[column]);
+		kept[column] = static_cast<char>('0' + loop->fLanes[column / kColumns].fPeaks[column % kColumns]);
 	}
 	if (keptLength != fShownKeptLength || std::memcmp(kept, fShownKept, keptLength) != 0) {
 		JBox_SetRTStringData(fDisplayKept, static_cast<TJBox_SizeT>(keptLength), reinterpret_cast<const TJBox_UInt8*>(kept));
@@ -1007,19 +1144,27 @@ void CLupo::StoreDisplay() {
 		fShownStepLength = stepLength;
 	}
 
-	// The playhead goes round the slice that plays: it lasts that long, and
-	// the displays draw it within the slice.
-	const SSlice slice = empty ? SSlice() : SliceFor(loopIndex);
-	if (slice != fShownSlice) {
-		char text[8];
-		int count = 0;
-		AppendNumber(slice.fDivisions, text, count);
-		text[count++] = ';';
-		AppendNumber(slice.fIndex, text, count);
-		JBox_SetRTStringData(fDisplaySlice, static_cast<TJBox_SizeT>(count), reinterpret_cast<const TJBox_UInt8*>(text));
-		fShownSlice = slice;
+	// Two characters for each lane (motherboard_def.lua).
+	char lanes[2 * Lanes::kCount];
+	const int lanesLength = loop != nullptr ? 2 * Lanes::kCount : 0;
+	if (loop != nullptr) {
+		const bool recording = fRecording && fStepLoop == loopIndex;
+		const int next = recording && !loop->fClicked ? fStepLane : NextLane(loopIndex);
+		for (int lane = 0; lane < Lanes::kCount; ++lane) {
+			const SLane& each = loop->fLanes[lane];
+			lanes[2 * lane] = static_cast<char>('0' + (each.fReverseWanted ? 1 : 0) + (each.fMuted ? 2 : 0) +
+				(each.fSoloed ? 4 : 0) + (IsHeard(loopIndex, lane) ? 8 : 0));
+			lanes[2 * lane + 1] = static_cast<char>('0' + (IsLaneEmpty(loopIndex, lane) ? 1 : 0) +
+				(recording && fStepLane == lane ? 2 : 0) + (layered && fStepLane == lane ? 4 : 0) +
+				(next == lane ? 8 : 0) + (each.fReversed ? 16 : 0));
+		}
 	}
-	const TJBox_Float64 length = empty ? 0.0 : LoopLength(loopIndex) / slice.fDivisions;
+	if (lanesLength != fShownLanesLength || std::memcmp(lanes, fShownLanes, lanesLength) != 0) {
+		JBox_SetRTStringData(fDisplayLanes, static_cast<TJBox_SizeT>(lanesLength), reinterpret_cast<const TJBox_UInt8*>(lanes));
+		std::memcpy(fShownLanes, lanes, lanesLength);
+		fShownLanesLength = lanesLength;
+	}
+	const TJBox_Float64 length = empty ? 0.0 : LoopLength(loopIndex);
 	const long long duration = length > 0.0 && fTicksPerFrame > 0.0
 		? static_cast<long long>(length / fTicksPerFrame / fSampleRate * 1e6) : 0;
 	if (duration != fShownDuration) {
@@ -1032,7 +1177,7 @@ void CLupo::StoreDisplay() {
 
 	int position = 0;
 	if (fRunning && length > 0.0) {
-		// Within the slice: 1 at its start to 4096 at its end.
+		// 1 at the loop's start to 4096 at its end.
 		position = 1 + static_cast<int>(LoopClock::PositionInLoop(fPosition, length) / length * (kLastPosition - 1));
 	}
 	if (position != fShownPosition) {

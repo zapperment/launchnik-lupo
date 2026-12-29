@@ -3,6 +3,7 @@
 #include "Jukebox.h"
 
 #include "ControlInput.h"
+#include "Lanes.h"
 #include "LayerWriter.h"
 #include "LoopBuffer.h"
 #include "LoopSelection.h"
@@ -15,10 +16,11 @@
 // on as THRU says, follows the loop input and Launchnik's messages, and
 // remembers one step to undo: a take, an overdub, a clear or a duplicate.
 //
-// Every recording goes into a layer of its own, which starts out silent, so
-// that undoing it is dropping the layer. When the next step begins, a
-// take's layer becomes its loop, and an overdub's layer is added to its
-// loop a piece per batch. A cleared loop, and a duplicate's destination,
+// A loop has three lanes that play together, each reversed, muted and soloed
+// on its own (docs/adr/0009). Every recording goes into a layer of its own,
+// which starts out silent, so that undoing it is dropping the layer. When the
+// next step begins, a layer recorded into an empty lane becomes the lane, and
+// one recorded onto a lane is added to it a piece per batch. A cleared loop, and a duplicate's destination,
 // keep their memory until the step is no longer the step. A duplicate gets
 // memory of its own and is copied into it a piece per batch, playing from
 // its source until then (docs/adr/0006). Memory slots count who uses them,
@@ -46,7 +48,7 @@ private:
 	struct SSlot {
 		ESlotState fState = kFree;
 		TJBox_UInt32 fSerial = 0;
-		// How many loops, steps and copies use it.
+		// How many lanes, steps and copies use it.
 		int fUsers = 0;
 		// Frames asked for, rounded up to whole blocks.
 		TJBox_UInt32 fCapacity = 0;
@@ -54,33 +56,36 @@ private:
 		SLoopBuffer* fBuffer = nullptr;
 	};
 
-	struct SLoop {
+	struct SLane {
 		// The slot holding what is kept, or -1 for none.
 		int fBase = -1;
 		// The slot of an overdub still being added to fBase, or -1, and
 		// how many frames have been added.
 		int fMerging = -1;
 		TJBox_UInt32 fMerged = 0;
-		// The slot of a loop this one is a duplicate of, still being copied
+		// The slot of a lane this one is a duplicate of, still being copied
 		// into fBase, or -1, and how many frames have been copied.
 		int fCopyFrom = -1;
 		TJBox_UInt32 fCopied = 0;
+		// The display's overview of what it keeps.
+		unsigned char fPeaks[kColumns] = {};
+		// It plays backwards, and whether it should: a change waits for the
+		// end of a recording into the lane, which would be torn in two.
+		bool fReversed = false;
+		bool fReverseWanted = false;
+		bool fMuted = false;
+		bool fSoloed = false;
+	};
+
+	struct SLoop {
+		SLane fLanes[Lanes::kCount];
 		// Frames played, at the tempo the take was recorded at, and bars.
 		TJBox_UInt32 fFrames = 0;
 		int fBars = 0;
-		// The display's overview of what it keeps.
-		unsigned char fPeaks[kColumns] = {};
-	};
-
-	// The slice of a loop that plays (docs/adr/0008): slice fIndex of
-	// fDivisions; one division is the whole loop.
-	struct SSlice {
-		int fDivisions = 1;
-		int fIndex = 0;
-		bool operator==(const SSlice& iOther) const {
-			return fDivisions == iOther.fDivisions && fIndex == iOther.fIndex;
-		}
-		bool operator!=(const SSlice& iOther) const { return !(*this == iOther); }
+		// The lane last clicked or recorded into, and whether it was clicked
+		// for the next recording.
+		int fSelected = 0;
+		bool fClicked = false;
 	};
 
 	enum EStep {
@@ -113,15 +118,21 @@ private:
 	void Use(int iSlot);
 	void Release(int iSlot);
 	void FreeSlot(int iSlot);
+	void ReleaseLane(SLane& ioLane);
 	void ReleaseLoop(SLoop& ioLoop);
 	bool IsReady(int iSlot) const;
 	void AskForSpare(int iBars);
 	int TakeSpare(TJBox_UInt32 iFrames);
 
 	bool IsEmpty(int iLoop) const;
+	bool IsLaneEmpty(int iLoop, int iLane) const;
+	int NextLane(int iLoop) const;
+	bool IsHeard(int iLoop, int iLane) const;
+	bool IsRecordingInto(int iLoop, int iLane) const;
+	void ClickLane(int iButton, int iLane);
+	void TurnLanes();
 	TJBox_Float64 LoopLength(int iLoop) const;
-	SSlice SliceFor(int iLoop) const;
-	TJBox_Float64 PositionIn(int iLoop, TJBox_Float64 iPosition, const SSlice& iSlice) const;
+	TJBox_Float64 PositionIn(int iLoop, TJBox_Float64 iPosition, bool iReversed) const;
 	TJBox_UInt32 FramesFor(int iBars) const;
 	void StartRecording(ESource iSource, int iBars);
 	void StopRecording(bool iFadeOut);
@@ -129,15 +140,15 @@ private:
 	void Undo();
 	void Clear(int iLoop);
 	void Duplicate(int iSource, int iDestination);
-	void FinishMerge(SLoop& ioLoop);
-	void FinishCopy(SLoop& ioLoop);
-	void CopyPiece(SLoop& ioLoop, TJBox_UInt32 iEnd);
+	void FinishMerge(SLane& ioLane, TJBox_UInt32 iFrames);
+	void FinishCopy(SLane& ioLane, TJBox_UInt32 iFrames);
+	void CopyPiece(SLane& ioLane, TJBox_UInt32 iEnd, TJBox_UInt32 iFrames);
 
-	// What slice iSlice of loop iLoop plays at song position iPosition,
-	// left and right.
-	void Read(int iLoop, TJBox_Float64 iPosition, const SSlice& iSlice, float& oLeft, float& oRight);
-	float SampleAt(const SLoop& iLoop, int iLoopIndex, TJBox_UInt32 iFrame, int iChannel);
-	float KeptSampleAt(const SLoop& iLoop, TJBox_UInt32 iFrame, int iChannel);
+	// What lane iLane of loop iLoop plays at song position iPosition,
+	// forwards or backwards, left and right.
+	void Read(int iLoop, int iLane, TJBox_Float64 iPosition, bool iReversed, float& oLeft, float& oRight);
+	float SampleAt(int iLoop, int iLane, TJBox_UInt32 iFrame, int iChannel);
+	float KeptSampleAt(const SLane& iLane, TJBox_UInt32 iFrame, int iChannel);
 	TJBox_Int32 BarLength() const;
 	TJBox_Float64 Level(TJBox_Tag iTag) const;
 
@@ -176,11 +187,15 @@ private:
 	TJBox_Float64 fOwnPosition;
 	TJBox_Float64 fPreviousPosition;
 
-	// The step: what it is, the loop it changed, its layer (a slot, or -1)
-	// for a take or an overdub, and what the loop was before a clear or a
-	// duplicate.
+	// The step: what it is, the loop it changed; for a take or an overdub its
+	// layer (a slot, or -1), the lane it went into, whether that lane was
+	// empty and whether it was clicked; and what the loop was before a clear
+	// or a duplicate.
 	EStep fStep;
 	int fStepLoop;
+	int fStepLane;
+	bool fStepLaneWasEmpty;
+	bool fStepLaneClicked;
 	int fStepLayer;
 	SLoop fStepBefore;
 	// Memory asked for ahead of a recording, or -1.
@@ -208,9 +223,12 @@ private:
 	int fFadingLoop;
 	TJBox_Float64 fFadingPosition;
 	TJBox_UInt32 fFadingLeft;
-	// The slices they play: a new slice fades in, like a new loop.
-	SSlice fVoiceSlice;
-	SSlice fFadingSlice;
+	// How loud each of their lanes is, 0 to 1, fading as lanes are muted and
+	// soloed, and the frames left of a lane's fade from one direction to the
+	// other.
+	float fLaneGain[Lanes::kCount];
+	float fFadingGain[Lanes::kCount];
+	TJBox_UInt32 fLaneTurn[Lanes::kCount];
 
 	// The overview of the step's layer, while it is a take or an overdub.
 	unsigned char fStepPeaks[kColumns];
@@ -222,14 +240,15 @@ private:
 	TJBox_PropertyRef fDisplayKept;
 	TJBox_PropertyRef fDisplayStep;
 	TJBox_PropertyRef fDisplayDuration;
-	TJBox_PropertyRef fDisplaySlice;
+	TJBox_PropertyRef fDisplayLanes;
 	char fShownInfo[32];
-	char fShownKept[kColumns];
+	char fShownKept[Lanes::kCount * kColumns];
 	char fShownStep[kColumns];
 	int fShownKeptLength;
 	int fShownStepLength;
 	long long fShownDuration;
-	SSlice fShownSlice;
+	char fShownLanes[2 * Lanes::kCount];
+	int fShownLanesLength;
 	int fShownPosition;
 	int fBatchesSinceDisplay;
 	int fBatchesBetweenDisplays;

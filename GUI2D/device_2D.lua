@@ -40,11 +40,8 @@ front = {
 	Display = { offset = DISPLAY_OFFSET, { path = "Big_Display_1frame" } },
 	InputLevel = { offset = { 80, 560 }, { path = "Knob_63frames", frames = 63 } },
 	LoopLevel = { offset = { 80, 1220 }, { path = "Knob_63frames", frames = 63 } },
-	-- THRU, then the slice's SIZE and START below it, right of the display;
-	-- stand-ins until the real panel is drawn.
+	-- Right of the display; a stand-in until the real panel is drawn.
 	Thru = { offset = { 3470, 540 }, { path = "Button_Thru_2frames", frames = 2 } },
-	SliceSize = { offset = { 3370, 960 }, { path = "Knob_63frames", frames = 63 } },
-	SliceStart = { offset = { 3370, 1420 }, { path = "Knob_63frames", frames = 63 } },
 	DisplayArea = { offset = DISPLAY_OFFSET, { size = { 2810, 1495 } } },
 	-- The playhead is drawn into a display of its own on top, so that
 	-- moving it does not draw the waveform again.
@@ -57,6 +54,18 @@ for loop = 1, 8 do
 		offset = { LOOP_LEFT + 10 + (loop - 1) * LOOP_PITCH, LOOP_TOP + 10 },
 		{ path = "Click_Loop_2frames", frames = 2 },
 	}
+end
+-- Click areas over the lanes' buttons, which DisplayPanel.cpp draws: the
+-- lane's number on its left, reverse, mute and solo on its right.
+for lane = 1, 3 do
+	local top = DISPLAY_OFFSET[2] + 166 + (lane - 1) * 434
+	front["Lane" .. lane .. "Select"] = { offset = { DISPLAY_OFFSET[1] + 61, top }, { path = "Click_Lane_2frames", frames = 2 } }
+	for index, button in ipairs({ "Reverse", "Mute", "Solo" }) do
+		front["Lane" .. lane .. button] = {
+			offset = { DISPLAY_OFFSET[1] + 2480, top + (index - 1) * 145 },
+			{ path = "Click_Lane_Button_2frames", frames = 2 },
+		}
+	end
 end
 
 folded_front = {

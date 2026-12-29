@@ -15,6 +15,14 @@ _Avoid_: Size, switch interval (that is Launchnik's)
 **Empty**:
 Said of a **loop** that holds no audio. A new device and a song that has just been opened have only empty loops.
 
+**Lane**:
+One of the three parts of a **loop**, which play together, each with its own audio and its own settings: **reversed**, **muted** and **soloed**. A **clear** empties all three and resets their settings.
+_Avoid_: Track (that is Launchnik's), layer, channel, swimlane
+
+**Selected lane**:
+The **lane** of a **loop** that the next recording goes into, shown by its lit number. The device selects the first **empty** one itself, or, if none is empty, the one last recorded into or clicked. A click on a lane's number selects it for the next recording, and a second click leaves the choice to the device again.
+_Avoid_: Active lane, armed lane
+
 **Selected loop**:
 The **loop** that **REC** records into and **RUN** plays, chosen with the loop buttons 1 to 8, by a control surface or through the **loop input**; whichever changed it last wins. At most one loop is selected at a time, or none.
 _Avoid_: Active loop, current loop
@@ -26,7 +34,7 @@ The first recording into an **empty** **loop**, starting on a bar. Started by La
 _Avoid_: First pass, recording (that is what REC does); in Rec'n'Run a take also covers overdubs, here it does not
 
 **Overdub**:
-A recording onto a **loop** that already holds audio: what comes in is added to what the loop holds, round after round for as long as it goes on. Started by Launchnik, it lasts one **length**, unless Launchnik's overdub function is on for the track, in which case it goes on until recording is stopped; started by **REC**, it goes on until REC is switched off.
+A recording onto a **loop** that already holds audio, into its **selected lane**: what comes in is added to what that lane holds, if anything, round after round for as long as it goes on. Started by Launchnik, it lasts one **length**, unless Launchnik's overdub function is on for the track, in which case it goes on until recording is stopped; started by **REC**, it goes on until REC is switched off.
 _Avoid_: Layer, sound-on-sound, dub
 
 **Step**:
@@ -63,17 +71,13 @@ _Avoid_: Original tempo, loop tempo
 The switch that decides whether the audio coming in is heard along with the **loops**: on, the device's output is its input and its loops together, as a looper pedal's is; off, the output is the loops alone. It is on in a new device.
 _Avoid_: Dry, pass-through, monitor
 
-**Slice**:
-The part of a **loop** that plays instead of the whole loop, picked by **SIZE** and **START**. It repeats in step with the song, as if it were a loop of its own, and an **overdub** goes onto it. It is the same for every loop of the device.
-_Avoid_: Section, region, sub-loop
+**Reversed**:
+Said of a **lane** that plays backwards, switched with its REV button. It stays in step with the song: the loop's end is heard where its start would be. What is recorded into a reversed lane is heard the way it was played for as long as the lane is reversed.
+_Avoid_: Backwards mode, direction
 
-**SIZE**:
-How much of a **loop** the **slice** is: the whole loop, or a half, quarter, eighth or sixteenth of it.
-_Avoid_: Slice length
-
-**START**:
-Where the **slice** is, in sixteenths of the **loop**: the slice is the one of its **SIZE** that holds that sixteenth, so turning SIZE never moves it elsewhere.
-_Avoid_: Offset, position
+**Muted**, **soloed**:
+Said of a **lane**, switched with its MUTE and SOLO buttons. While any lane of the **loop** is soloed, only the soloed ones are heard, muted or not; otherwise all but the muted ones are. Several lanes can be muted or soloed at once, as Launchnik's tracks can.
+_Avoid_: Silenced, isolated
 
 **Input level**:
 How loud the incoming audio is recorded. It does not change what **THRU** passes on.

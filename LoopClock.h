@@ -1,6 +1,6 @@
 #pragma once
 
-// Vocabulary follows GLOSSARY.md: loop, length, slice.
+// Vocabulary follows GLOSSARY.md: loop, length.
 //
 // Timing helpers that know nothing of the host, so that they can be tested
 // on the command line. Positions and lengths are in Reason's PPQ ticks
@@ -22,18 +22,10 @@ unsigned FramesFor(double iLength, double iTicksPerFrame);
 // PositionInLoop gives it) falls on.
 unsigned FrameAt(double iPosition, double iLength, unsigned iFrames);
 
-// How many slices a loop is cut into at SIZE iSize: 0 whole, 1 halves, 2
-// quarters, 3 eighths, 4 sixteenths.
-int Divisions(int iSize);
-
-// Which of iDivisions slices START iStart (0 to 15, in sixteenths of the
-// loop) falls in: the slice that holds that sixteenth.
-int SliceOf(int iStart, int iDivisions);
-
-// Where iPosition (a song position) is within a loop of iLength ticks that
-// plays only slice iSlice of iDivisions: the slice repeats in step with the
-// song, as if it were a loop of its own starting at the song's first bar,
-// and the result is where that is in the whole loop.
-double PositionInSlice(double iPosition, double iLength, int iDivisions, int iSlice);
+// Where a loop of iLength ticks plays backwards when it would play iPosition
+// (within the loop, as PositionInLoop gives it) forwards: its last frame at
+// its start, and the other way round. iFrameLength is how many ticks one of
+// the loop's frames lasts.
+double Reversed(double iPosition, double iLength, double iFrameLength);
 
 }
