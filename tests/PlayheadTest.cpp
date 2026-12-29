@@ -46,6 +46,14 @@ void TestAFarReportMovesItAtOnce() {
 	CHECK(Near(playhead.Update(0.6, kSpeed, 20000), 0.6));
 }
 
+void TestALateReportDoesNotMakeAShortPatternJerk() {
+	// An eighth of a second long: a report 30 ms late is a quarter of it
+	// behind, and pulls the playhead, but does not move it there.
+	CPlayhead playhead;
+	playhead.Update(0.1, 8.0, 0);
+	CHECK(Near(playhead.Update(0.26, 8.0, 50000), 0.44));
+}
+
 void TestItWrapsAtTheEndOfThePattern() {
 	CPlayhead playhead;
 	playhead.Update(0.99, kSpeed, 0);
@@ -69,6 +77,7 @@ int main() {
 	TestItMovesOnBetweenReports();
 	TestAReportPullsItAQuarterOfTheWay();
 	TestAFarReportMovesItAtOnce();
+	TestALateReportDoesNotMakeAShortPatternJerk();
 	TestItWrapsAtTheEndOfThePattern();
 	TestStoppingHidesItAndStartingAgainPlacesIt();
 	return ReportChecks("Playhead");

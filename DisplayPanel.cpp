@@ -1,6 +1,9 @@
 #include "DisplayPanel.h"
 
+#include <cmath>
+
 #include "Lanes.h"
+#include "LoopClock.h"
 #include "Lupo.h"
 #include "Playhead.h"
 
@@ -11,12 +14,20 @@ const TJBox_UInt32 kParam_Info = 0;
 const TJBox_UInt32 kParam_Kept = 1;
 const TJBox_UInt32 kParam_Step = 2;
 const TJBox_UInt32 kParam_Lanes = 3;
-const TJBox_UInt32 kParamCount = 4;
+const TJBox_UInt32 kParam_Moonwalk = 4;
+const TJBox_UInt32 kParamCount = 5;
 const TJBox_UInt32 kPlayheadParam_Position = 0;
 const TJBox_UInt32 kPlayheadParam_Duration = 1;
 const TJBox_UInt32 kPlayheadParam_Object = 2;
 const TJBox_UInt32 kPlayheadParam_Lanes = 3;
-const TJBox_UInt32 kPlayheadParamCount = 4;
+const TJBox_UInt32 kPlayheadParam_Info = 4;
+// Of lane 1; those of the others follow.
+const TJBox_UInt32 kPlayheadParam_Markers = 5;
+// Of lanes 2 and 3.
+const TJBox_UInt32 kPlayheadParam_MorePositions = 8;
+// Of the loop itself.
+const TJBox_UInt32 kPlayheadParam_LoopPosition = 10;
+const TJBox_UInt32 kPlayheadParamCount = 11;
 const int kLastPosition = 4096;
 
 // The layout, in pixels of the panel from the top left corner of the
@@ -39,10 +50,13 @@ const TJBox_Float32 kLaneHeight = 405.0f;
 const TJBox_Float32 kLanePitch = 434.0f;
 const TJBox_Float32 kNumberWidth = 100.0f;
 const TJBox_Float32 kWaveLeft = kContentLeft + kNumberWidth + 30.0f;
-const TJBox_Float32 kButtonLeft = 2480.0f;
+const TJBox_Float32 kButtonLeft = 2250.0f;
 const TJBox_Float32 kWaveRight = kButtonLeft - 30.0f;
 const TJBox_Float32 kButtonHeight = 115.0f;
 const TJBox_Float32 kButtonPitch = 145.0f;
+// Reverse and moonwalk share a row, side by side, this far apart.
+const TJBox_Float32 kButtonGap = 10.0f;
+const TJBox_Float32 kReverseWidth = 150.0f;
 
 // The green of the display, dimmer for bar lines, and red for the step,
 // the recording that undo would take back.
@@ -55,10 +69,35 @@ const TJBox_Color kRecording = JBOX_COLOR_O(0xff, 0x5a, 0x3c);
 const TJBox_Color kDark = JBOX_COLOR_O(0x08, 0x14, 0x08);
 // The buttons while on; mute and solo as Launchnik's.
 const TJBox_Color kReverseOn = JBOX_COLOR_O(0xff, 0x7a, 0xd8);
+// A moonwalk has a row along the bottom of its lane, with the stretches that
+// play backwards. It shows time, not audio, so a playhead of its own goes
+// along it, always forwards.
+const TJBox_Color kReversedStretch = JBOX_COLOR(0xff, 0x7a, 0xd8, 0xc0);
+const TJBox_Color kMoonwalkRow = JBOX_COLOR_O(0x24, 0x14, 0x22);
+const TJBox_Float32 kRowHeight = 36.0f;
+const TJBox_Float32 kRowPlayheadWidth = 14.0f;
 const TJBox_Color kMuteOn = JBOX_COLOR_O(0xff, 0xd2, 0x3c);
 const TJBox_Color kSoloOn = JBOX_COLOR_O(0x5a, 0xa8, 0xff);
-// Laid over a lane that is not heard.
-const TJBox_Color kShade = JBOX_COLOR(0x00, 0x00, 0x00, 0xa0);
+// The start and end markers, and how near a click must be to grab one.
+const TJBox_Color kMarker = JBOX_COLOR_O(0xff, 0xd2, 0x3c);
+// A marker being dragged, and the part it will make.
+const TJBox_Color kDragged = JBOX_COLOR_O(0xff, 0xff, 0xff);
+const TJBox_Color kDraggedPart = JBOX_COLOR(0xff, 0xd2, 0x3c, 0x30);
+const TJBox_Float32 kMarkerWidth = 8.0f;
+const TJBox_Float32 kMarkerTab = 36.0f;
+const TJBox_Float32 kGrabDistance = 65.0f;
+// Laid over a lane that is not heard, and over what is outside the markers.
+const TJBox_Color kUnheard = JBOX_COLOR(0x04, 0x10, 0x06, 0xb0);
+const TJBox_Color kOutside = JBOX_COLOR(0x04, 0x10, 0x06, 0x90);
+// Behind the waveforms, the lines of the grid, and buttons that are off.
+const TJBox_Color kLaneBack = JBOX_COLOR(0x62, 0xfe, 0x66, 0x0e);
+const TJBox_Color kGridLine = JBOX_COLOR(0x62, 0xfe, 0x66, 0x16);
+const TJBox_Color kButtonOff = JBOX_COLOR(0x62, 0xfe, 0x66, 0x18);
+const TJBox_Color kQuietText = JBOX_COLOR(0x62, 0xfe, 0x66, 0xa0);
+// More grid lines than this are not drawn: they would be a haze.
+const int kMostGridLines = 64;
+// The names of GRID's settings.
+const char* const kGridNames[Lanes::kGrids] = { "GRID 1 BAR", "GRID 1/2", "GRID 1/4", "GRID 1/8", "GRID 1/16", "GRID 1/32" };
 
 TJBox_Rect Rect(TJBox_Float32 iLeft, TJBox_Float32 iTop, TJBox_Float32 iRight, TJBox_Float32 iBottom) {
 	TJBox_Rect rect;
@@ -111,8 +150,9 @@ TJBox_Float32 LaneTop(int iLane) {
 
 // The overview's columns as bars mirrored around the middle of the lane.
 void DrawOverview(const char iPeaks[], int iCount, int iLane, TJBox_Color iColor) {
-	const TJBox_Float32 half = kLaneHeight / 2.0f;
-	const TJBox_Float32 middle = LaneTop(iLane) + half;
+	const TJBox_Float32 middle = LaneTop(iLane) + kLaneHeight / 2.0f;
+	// Clear of the markers' tabs.
+	const TJBox_Float32 half = kLaneHeight / 2.0f - kMarkerTab;
 	const TJBox_Float32 width = (kWaveRight - kWaveLeft) / CLupo::kColumns;
 	for (int column = 0; column < iCount && column < CLupo::kColumns; ++column) {
 		int peak = iPeaks[column] - '0';
@@ -131,6 +171,8 @@ void DrawOverview(const char iPeaks[], int iCount, int iLane, TJBox_Color iColor
 // What the display shows of a lane, from display_lanes (motherboard_def.lua).
 struct SLaneState {
 	bool fReverseOn = false;
+	bool fMoonwalk = false;
+	bool fListening = false;
 	bool fMuted = false;
 	bool fSoloed = false;
 	bool fHeard = false;
@@ -138,36 +180,113 @@ struct SLaneState {
 	bool fRecording = false;
 	bool fHoldsStep = false;
 	bool fNext = false;
-	bool fBackwards = false;
+	Lanes::SMarkers fMarkers;
+	LoopClock::SPart fPart;
 };
 
+struct SLanes {
+	SLaneState fLanes[Lanes::kCount];
+	// How long the loop is and what the markers snap to, in 32nd notes, and
+	// GRID.
+	int fUnits = 1;
+	int fGridUnits = 1;
+	int fGrid = 0;
+};
+
+int LoadPair(const char iText[]) {
+	return (iText[0] - '0') * 64 + iText[1] - '0';
+}
+
 // Returns whether there are lanes to show: a loop is selected.
-bool LoadLanes(const TJBox_Value& iValue, SLaneState oLanes[Lanes::kCount]) {
-	char text[2 * Lanes::kCount + 1];
-	if (Load(iValue, text, 2 * Lanes::kCount) < 2 * Lanes::kCount) {
+bool LoadLanes(const TJBox_Value& iValue, SLanes& oLanes) {
+	const int size = CLupo::kLanesCharacters;
+	char text[size + 1];
+	if (Load(iValue, text, size) < size) {
 		return false;
 	}
 	for (int lane = 0; lane < Lanes::kCount; ++lane) {
-		const int buttons = text[2 * lane] - '0';
-		const int state = text[2 * lane + 1] - '0';
-		SLaneState& each = oLanes[lane];
+		const char* from = text + CLupo::kLaneCharacters * lane;
+		const int buttons = from[0] - '0';
+		const int state = from[1] - '0';
+		SLaneState& each = oLanes.fLanes[lane];
 		each.fReverseOn = (buttons & 1) != 0;
 		each.fMuted = (buttons & 2) != 0;
 		each.fSoloed = (buttons & 4) != 0;
 		each.fHeard = (buttons & 8) != 0;
+		each.fMoonwalk = (buttons & 16) != 0;
+		each.fListening = (buttons & 32) != 0;
 		each.fEmpty = (state & 1) != 0;
 		each.fRecording = (state & 2) != 0;
 		each.fHoldsStep = (state & 4) != 0;
 		each.fNext = (state & 8) != 0;
-		each.fBackwards = (state & 16) != 0;
+		each.fPart.fReversed = (state & 16) != 0;
+		each.fMarkers.fStart = LoadPair(from + 2);
+		each.fMarkers.fEnd = LoadPair(from + 4);
+		each.fPart.fStart = LoadPair(from + 6);
+		each.fPart.fEnd = LoadPair(from + 8);
 	}
+	const char* tail = text + CLupo::kLaneCharacters * Lanes::kCount;
+	oLanes.fUnits = LoadPair(tail) > 0 ? LoadPair(tail) : 1;
+	oLanes.fGridUnits = LoadPair(tail + 2) > 0 ? LoadPair(tail + 2) : 1;
+	const int grid = tail[4] - '0';
+	oLanes.fGrid = grid >= 0 && grid < Lanes::kGrids ? grid : 0;
 	return true;
 }
 
-void DrawButton(const char* iText, int iLane, int iPlace, bool iOn, TJBox_Color iColor) {
-	const TJBox_Float32 top = LaneTop(iLane) + iPlace * kButtonPitch;
-	Fill(kButtonLeft, top, kContentRight, top + kButtonHeight, iOn ? iColor : kFaint);
-	Text(iText, kButtonLeft, top + (kButtonHeight - kTextHeight) / 2.0f, kContentRight, kJBox_HAlign_Center, iOn ? kDark : kGreen);
+// Where 32nd note iUnit of a loop of iUnits is across the display.
+TJBox_Float32 UnitX(int iUnit, int iUnits) {
+	return kWaveLeft + (kWaveRight - kWaveLeft) * iUnit / iUnits;
+}
+
+// The selected loop, 0 to 7, from "loop;bars;..." (motherboard_def.lua), or -1.
+int LoadLoop(const TJBox_Value& iValue) {
+	char text[2];
+	return Load(iValue, text, 1) == 1 && text[0] >= '1' && text[0] <= '8' ? text[0] - '1' : -1;
+}
+
+// The marker that a click at iPoint, in the display's units, grabs: false if
+// none.
+bool FindMarker(const TJBox_Point& iPoint, const SLanes& iLanes, int& oLane, bool& oEnd) {
+	const TJBox_Float32 x = iPoint.fX * kPixelsPerUnit;
+	const TJBox_Float32 y = iPoint.fY * kPixelsPerUnit;
+	for (int lane = 0; lane < Lanes::kCount; ++lane) {
+		if (iLanes.fLanes[lane].fEmpty || y < LaneTop(lane) || y > LaneTop(lane) + kLaneHeight) {
+			continue;
+		}
+		const TJBox_Float32 toStart = std::fabs(x - UnitX(iLanes.fLanes[lane].fMarkers.fStart, iLanes.fUnits));
+		const TJBox_Float32 toEnd = std::fabs(x - UnitX(iLanes.fLanes[lane].fMarkers.fEnd, iLanes.fUnits));
+		oLane = lane;
+		oEnd = toEnd < toStart;
+		return (oEnd ? toEnd : toStart) <= kGrabDistance;
+	}
+	return false;
+}
+
+// The stretches of a lane that its moonwalk plays backwards; iTurns are iCount
+// places, two characters each. An odd last one lasts to the loop's end.
+void DrawMoonwalk(const char iTurns[], int iCount, int iLane, int iUnits) {
+	const TJBox_Float32 bottom = LaneTop(iLane) + kLaneHeight;
+	Fill(kWaveLeft, bottom - kRowHeight, kWaveRight, bottom, kMoonwalkRow);
+	for (int turn = 0; turn < iCount; turn += 2) {
+		const int from = LoadPair(iTurns + 2 * turn);
+		const int to = turn + 1 < iCount ? LoadPair(iTurns + 2 * turn + 2) : iUnits;
+		Fill(UnitX(from, iUnits), bottom - kRowHeight, UnitX(to, iUnits), bottom, kReversedStretch);
+	}
+}
+
+// A marker at iX, with a tab at the top pointing into the part.
+void DrawMarker(TJBox_Float32 iX, TJBox_Float32 iTop, bool iEnd, TJBox_Color iColor) {
+	const TJBox_Float32 left = iEnd ? iX - kMarkerWidth : iX;
+	const TJBox_Float32 tab = iEnd ? iX - kMarkerTab : iX;
+	Fill(left, iTop, left + kMarkerWidth, iTop + kLaneHeight, iColor);
+	Fill(tab, iTop, tab + kMarkerTab, iTop + kMarkerTab, iColor);
+}
+
+// A button in row iRow of a lane's three, from iLeft to iRight.
+void DrawButton(const char* iText, int iLane, int iRow, TJBox_Float32 iLeft, TJBox_Float32 iRight, bool iOn, TJBox_Color iColor) {
+	const TJBox_Float32 top = LaneTop(iLane) + iRow * kButtonPitch;
+	Fill(iLeft, top, iRight, top + kButtonHeight, iOn ? iColor : kButtonOff);
+	Text(iText, iLeft, top + (kButtonHeight - kTextHeight) / 2.0f, iRight, kJBox_HAlign_Center, iOn ? kDark : kQuietText);
 }
 
 }
@@ -233,16 +352,20 @@ void DrawDisplay(const TJBox_DisplayArgs& iArgs) {
 		Text("UNDO", kContentLeft, kContentTop, kContentRight, kJBox_HAlign_Right, kGreen);
 	}
 
-	SLaneState lanes[Lanes::kCount];
+	SLanes lanes;
 	if (!LoadLanes(iArgs.fParams[kParam_Lanes], lanes)) {
 		return;
 	}
+	Text(kGridNames[lanes.fGrid], kWaveLeft, kContentTop, kWaveRight, kJBox_HAlign_Right, kQuietText);
 	char kept[Lanes::kCount * CLupo::kColumns + 1];
 	const int keptCount = Load(iArgs.fParams[kParam_Kept], kept, Lanes::kCount * CLupo::kColumns);
 	char step[CLupo::kColumns + 1];
 	const int stepCount = Load(iArgs.fParams[kParam_Step], step, CLupo::kColumns);
+	char moonwalks[CLupo::kMoonwalkCharacters + 1];
+	const int moonwalksCount = Load(iArgs.fParams[kParam_Moonwalk], moonwalks, CLupo::kMoonwalkCharacters);
+	int moonwalkAt = 0;
 	for (int lane = 0; lane < Lanes::kCount; ++lane) {
-		const SLaneState& state = lanes[lane];
+		const SLaneState& state = lanes.fLanes[lane];
 		const TJBox_Float32 top = LaneTop(lane);
 		const TJBox_Float32 bottom = top + kLaneHeight;
 		const TJBox_Float32 middle = (top + bottom) / 2.0f;
@@ -252,14 +375,22 @@ void DrawDisplay(const TJBox_DisplayArgs& iArgs) {
 		const char number[2] = { static_cast<char>('1' + lane), 0 };
 		const bool lit = state.fRecording || state.fNext;
 		Fill(kContentLeft, top, kContentLeft + kNumberWidth, bottom, state.fRecording ? kRecording : (lit ? kGreen : kFaint));
-		Text(number, kContentLeft, middle - kTextHeight / 2.0f, kContentLeft + kNumberWidth, kJBox_HAlign_Center, lit ? kDark : kGreen);
+		Text(number, kContentLeft, middle - kTextHeight / 2.0f, kContentLeft + kNumberWidth, kJBox_HAlign_Center, lit ? kDark : kQuietText);
 
-		// The middle line, and a line at every bar, stronger every fourth.
+		// The middle line, the grid, and a line at every bar, stronger every
+		// fourth.
+		Fill(kWaveLeft, top, kWaveRight, bottom, kLaneBack);
 		Fill(kWaveLeft, middle - 2.0f, kWaveRight, middle + 2.0f, kFaint);
+		if (bars > 0 && lanes.fUnits / lanes.fGridUnits <= kMostGridLines) {
+			for (int unit = lanes.fGridUnits; unit < lanes.fUnits; unit += lanes.fGridUnits) {
+				const TJBox_Float32 x = UnitX(unit, lanes.fUnits);
+				Fill(x - 1.5f, top, x + 1.5f, bottom, kGridLine);
+			}
+		}
 		for (int bar = 1; bar < bars; ++bar) {
 			const TJBox_Float32 x = kWaveLeft + (kWaveRight - kWaveLeft) * bar / bars;
-			const TJBox_Float32 width = bar % 4 == 0 ? 6.0f : 3.0f;
-			Fill(x - width / 2.0f, top, x + width / 2.0f, bottom, bar % 4 == 0 ? kDim : kFaint);
+			const TJBox_Float32 width = bar % 4 == 0 ? 8.0f : 5.0f;
+			Fill(x - width / 2.0f, top, x + width / 2.0f, bottom, kDim);
 		}
 		if (state.fEmpty) {
 			Text("EMPTY", kWaveLeft, middle - kTextHeight / 2.0f, kWaveRight, kJBox_HAlign_Center, kDim);
@@ -272,27 +403,77 @@ void DrawDisplay(const TJBox_DisplayArgs& iArgs) {
 				DrawOverview(step, stepCount, lane, kRed);
 			}
 			if (!state.fHeard) {
-				Fill(kWaveLeft, top, kWaveRight, bottom, kShade);
+				Fill(kWaveLeft, top, kWaveRight, bottom, kUnheard);
+			}
+			// Only the part between the markers plays. Markers that were moved
+			// wait for it to finish, in white over the ones that still count.
+			const TJBox_Float32 left = UnitX(state.fPart.fStart, lanes.fUnits);
+			const TJBox_Float32 right = UnitX(state.fPart.fEnd, lanes.fUnits);
+			if (left > kWaveLeft) {
+				Fill(kWaveLeft, top, left, bottom, kOutside);
+			}
+			if (right < kWaveRight) {
+				Fill(right, top, kWaveRight, bottom, kOutside);
+			}
+			DrawMarker(left, top, false, kMarker);
+			DrawMarker(right, top, true, kMarker);
+			if (state.fMarkers.fStart != state.fPart.fStart || state.fMarkers.fEnd != state.fPart.fEnd) {
+				const TJBox_Float32 newLeft = UnitX(state.fMarkers.fStart, lanes.fUnits);
+				const TJBox_Float32 newRight = UnitX(state.fMarkers.fEnd, lanes.fUnits);
+				Fill(newLeft, top, newRight, bottom, kDraggedPart);
+				DrawMarker(newLeft, top, false, kDragged);
+				DrawMarker(newRight, top, true, kDragged);
 			}
 		}
 
-		DrawButton("REV", lane, 0, state.fReverseOn, kReverseOn);
-		DrawButton("MUTE", lane, 1, state.fMuted, kMuteOn);
-		DrawButton("SOLO", lane, 2, state.fSoloed, kSoloOn);
+		// One count and its turns per lane, one lane after the other.
+		if (moonwalkAt < moonwalksCount) {
+			const int turns = moonwalks[moonwalkAt] - '0';
+			if (turns >= 0 && moonwalkAt + 1 + 2 * turns <= moonwalksCount) {
+				if (state.fMoonwalk) {
+					DrawMoonwalk(moonwalks + moonwalkAt + 1, turns, lane, lanes.fUnits);
+				}
+				moonwalkAt += 1 + 2 * turns;
+			}
+			else {
+				moonwalkAt = moonwalksCount;
+			}
+		}
+
+		// MOONWALK works REV, so they are joined; it is red while it listens.
+		const TJBox_Float32 reverseRight = kButtonLeft + kReverseWidth;
+		const TJBox_Float32 moonwalkLeft = reverseRight + kButtonGap;
+		const TJBox_Color moonwalkColor = state.fListening ? kRecording : kReverseOn;
+		DrawButton("REV", lane, 0, kButtonLeft, reverseRight, state.fReverseOn, kReverseOn);
+		DrawButton("MOONWALK", lane, 0, moonwalkLeft, kContentRight, state.fMoonwalk, moonwalkColor);
+		Fill(reverseRight, top + kButtonHeight / 2.0f - 15.0f, moonwalkLeft, top + kButtonHeight / 2.0f + 15.0f,
+			state.fMoonwalk ? moonwalkColor : kButtonOff);
+		DrawButton("MUTE", lane, 1, kButtonLeft, kContentRight, state.fMuted, kMuteOn);
+		DrawButton("SOLO", lane, 2, kButtonLeft, kContentRight, state.fSoloed, kSoloOn);
 	}
 }
 
+// The place of a lane's position.
+static TJBox_UInt32 PositionParam(int iLane) {
+	return iLane == 0 ? kPlayheadParam_Position : kPlayheadParam_MorePositions + iLane - 1;
+}
+
 bool IsPlayheadMoving(const TJBox_DisplayArgs& iArgs) {
-	return iArgs.fDisplayInfo.fParamCount >= kPlayheadParamCount && JBox_GetNumber(iArgs.fParams[kPlayheadParam_Position]) >= 0.5;
+	if (iArgs.fDisplayInfo.fParamCount < kPlayheadParamCount) {
+		return false;
+	}
+	for (int lane = 0; lane < Lanes::kCount; ++lane) {
+		if (JBox_GetNumber(iArgs.fParams[PositionParam(lane)]) >= 0.5) {
+			return true;
+		}
+	}
+	return false;
 }
 
 void DrawPlayhead(const TJBox_DisplayArgs& iArgs) {
 	if (iArgs.fDisplayInfo.fParamCount < kPlayheadParamCount) {
 		return;
 	}
-	const int position = static_cast<int>(JBox_GetNumber(iArgs.fParams[kPlayheadParam_Position]) + 0.5);
-	const double reported = position >= 1 && position <= kLastPosition
-		? static_cast<double>(position - 1) / static_cast<double>(kLastPosition - 1) : -1.0;
 	char digits[25];
 	const int size = Load(iArgs.fParams[kPlayheadParam_Duration], digits, 24);
 	long long duration = 0;
@@ -304,25 +485,50 @@ void DrawPlayhead(const TJBox_DisplayArgs& iArgs) {
 		duration = duration * 10 + (digits[i] - '0');
 	}
 	const double speed = duration > 0 ? 1e6 / static_cast<double>(duration) : 0.0;
-	CPlayhead* playhead = static_cast<CPlayhead*>(JBox_GetNativeObjectRW(iArgs.fParams[kPlayheadParam_Object]));
-	if (playhead == nullptr) {
+	SPlayheads* playheads = static_cast<SPlayheads*>(JBox_GetNativeObjectRW(iArgs.fParams[kPlayheadParam_Object]));
+	SLanes lanes;
+	if (playheads == nullptr || !LoadLanes(iArgs.fParams[kPlayheadParam_Lanes], lanes)) {
 		return;
 	}
-	const double at = playhead->Update(reported, speed, iArgs.fTimeStamp.fSystemClockUS);
-	if (at < 0.0) {
-		return;
+	// A marker being dragged: the part as it will be once it is dropped, over
+	// the markers as they are.
+	const SMarkerDrag& drag = playheads->fDrag;
+	if (drag.fActive && drag.fLoop == LoadLoop(iArgs.fParams[kPlayheadParam_Info])) {
+		const TJBox_Float32 top = LaneTop(drag.fLane);
+		const TJBox_Float32 bottom = top + kLaneHeight;
+		const TJBox_Float32 left = UnitX(drag.fEnd ? drag.fMarkers.fStart : drag.fTo, lanes.fUnits);
+		const TJBox_Float32 right = UnitX(drag.fEnd ? drag.fTo : drag.fMarkers.fEnd, lanes.fUnits);
+		Fill(left, top, right, bottom, kDraggedPart);
+		DrawMarker(drag.fEnd ? right : left, top, drag.fEnd, kDragged);
 	}
-	// One in each lane that holds audio, from right to left if it plays
-	// backwards.
-	SLaneState lanes[Lanes::kCount];
-	if (!LoadLanes(iArgs.fParams[kPlayheadParam_Lanes], lanes)) {
-		return;
+	// Along the moonwalks' rows, the loop's own.
+	const int loopPosition = static_cast<int>(JBox_GetNumber(iArgs.fParams[kPlayheadParam_LoopPosition]) + 0.5);
+	const double loopAt = playheads->fLoop.Update(loopPosition >= 1 && loopPosition <= kLastPosition
+		? static_cast<double>(loopPosition - 1) / static_cast<double>(kLastPosition - 1) : -1.0, speed, iArgs.fTimeStamp.fSystemClockUS);
+	for (int lane = 0; lane < Lanes::kCount && loopAt >= 0.0; ++lane) {
+		if (lanes.fLanes[lane].fMoonwalk && !lanes.fLanes[lane].fEmpty) {
+			const TJBox_Float32 left = kWaveLeft + (kWaveRight - kWaveLeft - kRowPlayheadWidth) * static_cast<TJBox_Float32>(loopAt);
+			Fill(left, LaneTop(lane) + kLaneHeight - kRowHeight, left + kRowPlayheadWidth, LaneTop(lane) + kLaneHeight, kPlayhead);
+		}
 	}
+	// One in each lane that holds audio, going round the part that plays,
+	// from right to left if that is backwards.
 	for (int lane = 0; lane < Lanes::kCount; ++lane) {
-		if (lanes[lane].fEmpty) {
+		const LoopClock::SPart& part = lanes.fLanes[lane].fPart;
+		const int position = static_cast<int>(JBox_GetNumber(iArgs.fParams[PositionParam(lane)]) + 0.5);
+		const double reported = position >= 1 && position <= kLastPosition
+			? static_cast<double>(position - 1) / static_cast<double>(kLastPosition - 1) : -1.0;
+		const int units = part.fEnd > part.fStart ? part.fEnd - part.fStart : lanes.fUnits;
+		if (part != playheads->fParts[lane]) {
+			// Another part: start afresh rather than glide over to it.
+			playheads->fLanes[lane].Update(-1.0, 0.0, iArgs.fTimeStamp.fSystemClockUS);
+			playheads->fParts[lane] = part;
+		}
+		const double at = playheads->fLanes[lane].Update(reported, speed * lanes.fUnits / units, iArgs.fTimeStamp.fSystemClockUS);
+		if (at < 0.0 || lanes.fLanes[lane].fEmpty) {
 			continue;
 		}
-		const double across = lanes[lane].fBackwards ? 1.0 - at : at;
+		const double across = (part.fStart + units * (part.fReversed ? 1.0 - at : at)) / lanes.fUnits;
 		TJBox_Float32 left = kWaveLeft + (kWaveRight - kWaveLeft) * static_cast<TJBox_Float32>(across) - kPlayheadWidth / 2.0f;
 		if (left < kWaveLeft) {
 			left = kWaveLeft;
@@ -330,6 +536,54 @@ void DrawPlayhead(const TJBox_DisplayArgs& iArgs) {
 		if (left > kWaveRight - kPlayheadWidth) {
 			left = kWaveRight - kPlayheadWidth;
 		}
-		Fill(left, LaneTop(lane), left + kPlayheadWidth, LaneTop(lane) + kLaneHeight, kPlayhead);
+		// It keeps out of the moonwalk's row, which is not about where it is.
+		Fill(left, LaneTop(lane), left + kPlayheadWidth, LaneTop(lane) + kLaneHeight - (lanes.fLanes[lane].fMoonwalk ? kRowHeight : 0.0f), kPlayhead);
+	}
+}
+
+// The part that plays stays as it is while a marker is dragged, and changes
+// when it is dropped: only then is the realtime code, which keeps the
+// markers, asked to move it (Lanes::Request).
+void DragMarkers(TJBox_GestureArgs& ioArgs) {
+	if (ioArgs.fDisplayInfo.fParamCount < kPlayheadParamCount || ioArgs.fTap != kJBox_TapRegular || ioArgs.fCall == kJBox_OnMenu) {
+		return;
+	}
+	SPlayheads* playheads = static_cast<SPlayheads*>(JBox_GetNativeObjectRW(ioArgs.fParams[kPlayheadParam_Object]));
+	SLanes lanes;
+	if (playheads == nullptr || !LoadLanes(ioArgs.fParams[kPlayheadParam_Lanes], lanes)) {
+		return;
+	}
+	SMarkerDrag& drag = playheads->fDrag;
+	if (ioArgs.fCall == kJBox_OnTap) {
+		drag.fLoop = LoadLoop(ioArgs.fParams[kPlayheadParam_Info]);
+		drag.fActive = drag.fLoop >= 0 && FindMarker(ioArgs.fStartState.fPoint, lanes, drag.fLane, drag.fEnd);
+		if (drag.fActive) {
+			drag.fMarkers = lanes.fLanes[drag.fLane].fMarkers;
+			drag.fFrom = drag.fEnd ? drag.fMarkers.fEnd : drag.fMarkers.fStart;
+			drag.fTo = drag.fFrom;
+			ioArgs.fConsumeFlag = true;
+			ioArgs.fPointingType = kJBox_PointingResizeLeftRight;
+		}
+		return;
+	}
+	if (!drag.fActive) {
+		return;
+	}
+	ioArgs.fPointingType = kJBox_PointingResizeLeftRight;
+	const double moved = (ioArgs.fCurrentState.fPoint.fX - ioArgs.fStartState.fPoint.fX) * kPixelsPerUnit / (kWaveRight - kWaveLeft) * lanes.fUnits;
+	// A marker that is off the grid stays there until it is really moved.
+	if (moved <= -0.5 || moved >= 0.5 || drag.fTo != drag.fFrom) {
+		drag.fTo = Lanes::Snap(drag.fMarkers, drag.fEnd, drag.fFrom + moved, lanes.fGridUnits, lanes.fUnits);
+	}
+	ioArgs.fDrawFlag = true;
+	if (ioArgs.fCall == kJBox_OnUpdate) {
+		return;
+	}
+	drag.fActive = false;
+	if (ioArgs.fCall == kJBox_OnRelease && drag.fTo != drag.fFrom) {
+		const TJBox_UInt32 param = kPlayheadParam_Markers + drag.fLane;
+		const int previous = static_cast<int>(JBox_GetNumber(ioArgs.fParams[param]) + 0.5);
+		ioArgs.fParams[param] = JBox_MakeNumber(Lanes::Request(drag.fLoop, drag.fEnd, drag.fTo, previous));
+		ioArgs.fGestureNameKey = "text_move_marker";
 	}
 }

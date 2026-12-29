@@ -64,7 +64,8 @@ Fill-Panel $g 3770 2070 (Color 40 43 46) (Color 24 26 28)
 Draw-Text $g "LOOP" 44 $muted 2653 236
 Draw-Text $g "INPUT" 56 $ink 240 470
 Draw-Text $g "LOOP LEVEL" 56 $ink 240 1130
-Draw-Text $g "THRU" 56 $ink 3530 450
+Draw-Text $g "THRU" 56 $ink 3530 470
+Draw-Text $g "GRID" 56 $ink 3530 1130
 # A plain stand-in for the logo, until the real one is drawn.
 Draw-Text $g "LUPO" 170 $red 3370 20
 Draw-Text $g "LAUNCHNIK" 44 $muted 3370 225
@@ -106,7 +107,7 @@ $g.FillRectangle($hole, 600, 40, 1000, 70); $hole.Dispose()
 Save-Canvas $bmp $g "Panel_Back_Folded.png"
 
 # Transparent click areas for the momentary buttons: two frames each.
-foreach ($spec in @(@("Click_Button_2frames.png", 210, 215), @("Click_Loop_2frames.png", 100, 180), @("Click_Lane_2frames.png", 100, 405), @("Click_Lane_Button_2frames.png", 270, 115))) {
+foreach ($spec in @(@("Click_Button_2frames.png", 210, 215), @("Click_Loop_2frames.png", 100, 180), @("Click_Lane_2frames.png", 100, 405), @("Click_Lane_Button_2frames.png", 500, 115), @("Click_Lane_Reverse_2frames.png", 150, 115), @("Click_Lane_Moonwalk_2frames.png", 340, 115))) {
 	$c = New-Canvas $spec[1] ($spec[2] * 2); $bmp = $c[0]; $g = $c[1]
 	$g.Clear([System.Drawing.Color]::Transparent)
 	Save-Canvas $bmp $g $spec[0]

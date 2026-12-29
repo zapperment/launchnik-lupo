@@ -1,6 +1,6 @@
 # A slice of the loop can play on its own
 
-Superseded by docs/adr/0009: SIZE and START are gone, and each lane is to get markers for the part of it that plays.
+Superseded by docs/adr/0009: SIZE and START are gone, and each lane has markers for the part of it that plays (docs/adr/0010).
 
 Two controls pick a **slice** of the loops to play instead of the whole loop. **SIZE** cuts a loop into 1, 2, 4, 8 or 16 equal slices, and **START** says where, in sixteenths of the loop; the slice is the one that holds that sixteenth. The slice repeats in step with the song, as if it were a loop of its own that started at the song's first bar, so going back to the whole loop lands exactly where the whole loop would have been. At 1/8 and 1/16 it works as a stutter.
 

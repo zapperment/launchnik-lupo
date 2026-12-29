@@ -16,7 +16,7 @@ _Avoid_: Size, switch interval (that is Launchnik's)
 Said of a **loop** that holds no audio. A new device and a song that has just been opened have only empty loops.
 
 **Lane**:
-One of the three parts of a **loop**, which play together, each with its own audio and its own settings: **reversed**, **muted** and **soloed**. A **clear** empties all three and resets their settings.
+One of the three parts of a **loop**, which play together, each with its own audio and its own settings: its **markers**, **reversed**, its **moonwalk**, **muted** and **soloed**. A **clear** empties all three and resets their settings.
 _Avoid_: Track (that is Launchnik's), layer, channel, swimlane
 
 **Selected lane**:
@@ -71,9 +71,21 @@ _Avoid_: Original tempo, loop tempo
 The switch that decides whether the audio coming in is heard along with the **loops**: on, the device's output is its input and its loops together, as a looper pedal's is; off, the output is the loops alone. It is on in a new device.
 _Avoid_: Dry, pass-through, monitor
 
+**Markers**:
+The start and end of the part of a **lane** that plays, dragged on its waveform; they snap to what **GRID** says. When they are moved while the lane plays, the new part takes over once the old one has finished. The part repeats at its own length, in step with the song, so one that does not fit the loop a whole number of times shifts against the other lanes, for syncopation. What is recorded onto a lane that holds audio goes onto the part between its markers.
+_Avoid_: Slice, region, loop points, locators
+
+**GRID**:
+The knob that says what dragged **markers** snap to: a bar, or a half, quarter, eighth, sixteenth or 32nd note. It is the same for all **loops**, and turning it leaves markers where they are.
+_Avoid_: Snap, quantise, resolution
+
 **Reversed**:
 Said of a **lane** that plays backwards, switched with its REV button. It stays in step with the song: the loop's end is heard where its start would be. What is recorded into a reversed lane is heard the way it was played for as long as the lane is reversed.
 _Avoid_: Backwards mode, direction
+
+**Moonwalk**:
+The stretches of a **loop** that one of its **lanes** plays backwards while the loop walks on, repeated with every round. It is played with the lane's MOONWALK button while the loop plays: the lane is **reversed** for as long as the button is held. The first press begins a new moonwalk in place of the old one, and presses are taken for one round from there. Stretches snap to **GRID**. The moonwalk works the lane's REV switch, and a click on REV removes it. It follows the loop, not the part between the **markers**.
+_Avoid_: Reverse rhythm, reverse pattern, gate, tap, hold
 
 **Muted**, **soloed**:
 Said of a **lane**, switched with its MUTE and SOLO buttons. While any lane of the **loop** is soloed, only the soloed ones are heard, muted or not; otherwise all but the muted ones are. Several lanes can be muted or soloed at once, as Launchnik's tracks can.

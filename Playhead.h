@@ -16,6 +16,9 @@ public:
 	// A report further than this from where the playhead is, as a part of
 	// the pattern, moves it there at once.
 	static const double kJumpDistance;
+	// Or, if that is longer, than it moves in this many seconds: reports come
+	// late by more than a short pattern's distance.
+	static const double kJumpSeconds;
 	// How much of the way towards a report a report pulls the playhead.
 	static const double kPull;
 

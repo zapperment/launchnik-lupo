@@ -6,7 +6,9 @@
 #include "Lanes.h"
 #include "LayerWriter.h"
 #include "LoopBuffer.h"
+#include "LoopClock.h"
 #include "LoopSelection.h"
+#include "Moonwalk.h"
 #include "Tags.h"
 
 // Vocabulary follows GLOSSARY.md.
@@ -32,6 +34,10 @@ public:
 	// (docs/adr/0004).
 	static const int kColumns = 400;
 	static const int kPeakTop = 63;
+	// What the display is told of each lane (motherboard_def.lua).
+	static const int kLaneCharacters = 10;
+	static const int kLanesCharacters = kLaneCharacters * Lanes::kCount + 5;
+	static const int kMoonwalkCharacters = (1 + 2 * CMoonwalk::kMost) * Lanes::kCount;
 
 	explicit CLupo(TJBox_Float64 iSampleRate);
 
@@ -69,10 +75,13 @@ private:
 		TJBox_UInt32 fCopied = 0;
 		// The display's overview of what it keeps.
 		unsigned char fPeaks[kColumns] = {};
-		// It plays backwards, and whether it should: a change waits for the
-		// end of a recording into the lane, which would be torn in two.
-		bool fReversed = false;
-		bool fReverseWanted = false;
+		// The part of it that plays, and the one its markers and reverse
+		// button say: a change waits for the end of a recording into the
+		// lane, which would be torn in two.
+		LoopClock::SPart fPart;
+		LoopClock::SPart fWanted;
+		// Turns it round in place of the reverse button, while there is one.
+		CMoonwalk fMoonwalk;
 		bool fMuted = false;
 		bool fSoloed = false;
 	};
@@ -130,9 +139,13 @@ private:
 	bool IsHeard(int iLoop, int iLane) const;
 	bool IsRecordingInto(int iLoop, int iLane) const;
 	void ClickLane(int iButton, int iLane);
+	void MoveMarkers(int iLane, int iRequest);
+	void MoonwalkLanes();
+	bool IsToBeReversed(int iLoop, int iLane) const;
 	void TurnLanes();
+	int TakeOverAt(int iLane, TJBox_Float64& oAnchor) const;
 	TJBox_Float64 LoopLength(int iLoop) const;
-	TJBox_Float64 PositionIn(int iLoop, TJBox_Float64 iPosition, bool iReversed) const;
+	TJBox_Float64 PositionIn(int iLoop, TJBox_Float64 iPosition, const LoopClock::SPart& iPart) const;
 	TJBox_UInt32 FramesFor(int iBars) const;
 	void StartRecording(ESource iSource, int iBars);
 	void StopRecording(bool iFadeOut);
@@ -144,9 +157,11 @@ private:
 	void FinishCopy(SLane& ioLane, TJBox_UInt32 iFrames);
 	void CopyPiece(SLane& ioLane, TJBox_UInt32 iEnd, TJBox_UInt32 iFrames);
 
-	// What lane iLane of loop iLoop plays at song position iPosition,
-	// forwards or backwards, left and right.
-	void Read(int iLoop, int iLane, TJBox_Float64 iPosition, bool iReversed, float& oLeft, float& oRight);
+	// What part iPart of lane iLane of loop iLoop plays at song position
+	// iPosition, left and right; and what the lane holds at a position in the
+	// loop.
+	void Read(int iLoop, int iLane, TJBox_Float64 iPosition, const LoopClock::SPart& iPart, float& oLeft, float& oRight);
+	void ReadAt(int iLoop, int iLane, TJBox_Float64 iPosition, float& oLeft, float& oRight);
 	float SampleAt(int iLoop, int iLane, TJBox_UInt32 iFrame, int iChannel);
 	float KeptSampleAt(const SLane& iLane, TJBox_UInt32 iFrame, int iChannel);
 	TJBox_Int32 BarLength() const;
@@ -215,6 +230,14 @@ private:
 	TJBox_UInt32 fFadeIn;
 	TJBox_UInt32 fFadeOut;
 	bool fUndoClicked;
+	// Where recording into a lane went before its moonwalk turned it round, and
+	// the frames left of the fade over from there.
+	CLayerWriter fWriterBefore;
+	LoopClock::SPart fWriteBefore;
+	TJBox_UInt32 fWriteTurn;
+	// Lanes whose MOONWALK went down, and up again, in this batch.
+	bool fPressed[Lanes::kCount];
+	bool fReleased[Lanes::kCount];
 
 	// The loop playing, the frames into its fade-in, and the loop fading
 	// out, where it is and the frames left of its fade.
@@ -224,11 +247,13 @@ private:
 	TJBox_Float64 fFadingPosition;
 	TJBox_UInt32 fFadingLeft;
 	// How loud each of their lanes is, 0 to 1, fading as lanes are muted and
-	// soloed, and the frames left of a lane's fade from one direction to the
-	// other.
+	// soloed, and the frames left of a lane's fade from the part it played
+	// before, and that part.
 	float fLaneGain[Lanes::kCount];
 	float fFadingGain[Lanes::kCount];
+	LoopClock::SPart fFadingPart[Lanes::kCount];
 	TJBox_UInt32 fLaneTurn[Lanes::kCount];
+	LoopClock::SPart fLaneBefore[Lanes::kCount];
 
 	// The overview of the step's layer, while it is a take or an overdub.
 	unsigned char fStepPeaks[kColumns];
@@ -241,15 +266,19 @@ private:
 	TJBox_PropertyRef fDisplayStep;
 	TJBox_PropertyRef fDisplayDuration;
 	TJBox_PropertyRef fDisplayLanes;
+	TJBox_PropertyRef fDisplayMoonwalk;
 	char fShownInfo[32];
 	char fShownKept[Lanes::kCount * kColumns];
 	char fShownStep[kColumns];
 	int fShownKeptLength;
 	int fShownStepLength;
 	long long fShownDuration;
-	char fShownLanes[2 * Lanes::kCount];
+	char fShownLanes[kLanesCharacters];
 	int fShownLanesLength;
-	int fShownPosition;
+	char fShownMoonwalk[kMoonwalkCharacters];
+	int fShownMoonwalkLength;
+	int fShownPosition[Lanes::kCount];
+	int fShownLoopPosition;
 	int fBatchesSinceDisplay;
 	int fBatchesBetweenDisplays;
 

@@ -9,15 +9,19 @@ format_version = "4.0"
 --   RUN, held:                             4
 --   REC, held:                             5
 --   UNDO, held:                            6
+--   GRID:                                  10
 --   loop buttons 1 to 8, held:             11 to 18
 --   film strip frame of the RUN button:    21
 --   film strip frame of the REC button:    22
 --   film strip frame of the UNDO button:   23
 --   film strip frame of the loop buttons:  24
 --   film strip frames of the meters:      25 (input), 26 (output)
---   where the display's playhead is:       27
+--   where the lanes' playheads are:        27 to 29
+--   where the loop itself is:              30
 --   lane buttons, held:                    71 to 82 (three lanes each: select,
 --                                          reverse, mute, solo)
+--   requests for markers of lanes 1 to 3:   83 to 85
+--   MOONWALK of lanes 1 to 3, held:            86 to 88
 --   memory slots 1 to 32:                  101 to 132
 --   requests for memory slots 1 to 32:     141 to 172
 
@@ -65,6 +69,21 @@ local document_properties = {
 	},
 	input_level = level(2, "text_input_level"),
 	loop_level = level(3, "text_loop_level"),
+	-- What the lanes' markers snap to, in notes (docs/adr/0010).
+	grid = jbox.number{
+		property_tag = 10,
+		default = 2,
+		steps = 6,
+		ui_name = jbox.ui_text("text_grid"),
+		ui_type = jbox.ui_selector{
+			jbox.ui_text("text_grid_bar"),
+			jbox.ui_text("text_grid_half"),
+			jbox.ui_text("text_grid_quarter"),
+			jbox.ui_text("text_grid_eighth"),
+			jbox.ui_text("text_grid_sixteenth"),
+			jbox.ui_text("text_grid_32nd"),
+		},
+	},
 	run_held = held(4, "text_run"),
 	rec_held = held(5, "text_rec"),
 	undo_held = held(6, "text_undo"),
@@ -78,6 +97,24 @@ for index, button in ipairs({ "select", "reverse", "mute", "solo" }) do
 		local name = "lane_" .. lane .. "_" .. button
 		document_properties[name .. "_held"] = held(70 + (index - 1) * 3 + lane, "text_" .. name)
 	end
+end
+
+-- MOONWALK: a lane is reversed while it is held, in a moonwalk that repeats (docs/adr/0011).
+for lane = 1, 3 do
+	document_properties["lane_" .. lane .. "_moonwalk_held"] = held(85 + lane, "text_lane_" .. lane .. "_moonwalk")
+end
+
+-- Markers dragged on the display, as a number the realtime code reads (see
+-- Lanes::Request). Not saved, like the lanes themselves.
+for lane = 1, 3 do
+	document_properties["lane_" .. lane .. "_markers"] = jbox.number{
+		property_tag = 82 + lane,
+		default = 0,
+		steps = 131073,
+		persistence = "none",
+		ui_name = jbox.ui_text("text_lane_" .. lane .. "_markers"),
+		ui_type = jbox.ui_linear{ min = 0, max = 131072, units = { { decimals = 0 } } },
+	}
 end
 
 -- Film strip frames, which the realtime code writes.
@@ -119,10 +156,14 @@ local rt_properties = {
 	-- Lights lit on the input meter (what is recorded) and the output meter.
 	in_meter_frame = frame(25, "text_in_meter_frame", 13),
 	out_meter_frame = frame(26, "text_out_meter_frame", 13),
-	-- Where the display's playhead is: 0 while the device is not running or
-	-- the selected loop is empty, otherwise 1 at the loop's start to 4096 at
-	-- its end.
-	display_position = frame(27, "text_display_position", 4097),
+	-- Where the playheads of the selected loop's lanes are: 0 while the
+	-- device is not running or the lane is empty, otherwise 1 at the start of
+	-- the part that plays to 4096 at its end, forwards or not.
+	display_position_1 = frame(27, "text_display_position", 4097),
+	display_position_2 = frame(28, "text_display_position", 4097),
+	display_position_3 = frame(29, "text_display_position", 4097),
+	-- Where the loop itself is, in the same way: the moonwalks follow it.
+	display_loop_position = frame(30, "text_display_position", 4097),
 	-- What the display shows of the selected loop (docs/adr/0004): its
 	-- number, bars, state and whether its step can be undone, as
 	-- "loop;bars;state;undo" (state: N no loop selected, E empty, P playing,
@@ -137,11 +178,22 @@ local rt_properties = {
 	-- How long the loop lasts at the current tempo, in microseconds as
 	-- digits, so that the playhead moves on between reports.
 	display_duration = jbox.string{ max_size = 24 },
-	-- The selected loop's lanes, for both displays: two characters each, '0'
-	-- plus the sum of what is true. The first: 1 reverse is on, 2 muted, 4
-	-- soloed, 8 heard. The second: 1 empty, 2 being recorded into, 4 holds
+	-- The selected loop's lanes, for both displays: ten characters each. The
+	-- first two are '0' plus the sum of what is true. The first: 1 reverse is on, 2 muted, 4
+	-- soloed, 8 heard, 16 has a moonwalk (1 then follows it), 32 is
+	-- listening for it. The second: 1 empty, 2 being recorded into, 4 holds
 	-- the step, 8 the next recording goes into it, 16 plays backwards.
-	display_lanes = jbox.string{ max_size = 6 },
+	-- Then, in 32nd notes as two characters each (64s and ones, each '0' plus
+	-- the number), where its start and end
+	-- markers are, and the start and end of the part that plays, which
+	-- follows the markers once a recording into the lane has ended.
+	-- After the lanes come the length of the loop and what the markers snap
+	-- to, in the same way, and GRID as one character.
+	display_lanes = jbox.string{ max_size = 35 },
+	-- Where the lanes' moonwalks turn them round: for each lane the number of
+	-- turns, '0' plus up to 64, and their places in 32nd notes, two characters
+	-- each as above; or nothing for an empty loop.
+	display_moonwalk = jbox.string{ max_size = 387 },
 }
 for slot = 1, 32 do
 	rtc_properties["buffer_" .. slot] = jbox.native_object{ property_tag = 100 + slot }
@@ -179,6 +231,11 @@ remote_implementation_chart = {
 		internal_name = "Input Level",
 		short_ui_name = jbox.ui_text("text_input_level_short"),
 		shortest_ui_name = jbox.ui_text("text_input_level_shortest"),
+	},
+	["/custom_properties/grid"] = {
+		internal_name = "Grid",
+		short_ui_name = jbox.ui_text("text_grid"),
+		shortest_ui_name = jbox.ui_text("text_grid"),
 	},
 	["/custom_properties/loop_level"] = {
 		internal_name = "Loop Level",

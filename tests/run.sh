@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds and runs the tests of what can be tested without Reason: reading
 # the control input, which loop is selected, the timing of loops,
-# writing into a layer, the lanes and the playhead. PolyCV.h needs the SDK's
+# writing into a layer, the lanes, their moonwalks and the playhead. PolyCV.h needs the SDK's
 # JukeboxTypes.h: set JUKEBOX_SDK_DIR if the repository is not in the SDK's
 # Examples folder, and CXX to use another compiler than clang++, and CXXFLAGS for flags it needs
 # (on Windows with the SDK's clang 15 and a newer MSVC library,
@@ -16,10 +16,12 @@ mkdir -p build
 "$CXX" $CXXFLAGS -std=c++17 -Wall -Wextra -o build/LoopClockTest LoopClockTest.cpp ../LoopClock.cpp
 "$CXX" $CXXFLAGS -std=c++17 -Wall -Wextra -o build/LayerWriterTest LayerWriterTest.cpp ../LayerWriter.cpp
 "$CXX" $CXXFLAGS -std=c++17 -Wall -Wextra -o build/LanesTest LanesTest.cpp ../Lanes.cpp
+"$CXX" $CXXFLAGS -std=c++17 -Wall -Wextra -o build/MoonwalkTest MoonwalkTest.cpp ../Moonwalk.cpp ../Lanes.cpp
 "$CXX" $CXXFLAGS -std=c++17 -Wall -Wextra -o build/PlayheadTest PlayheadTest.cpp ../Playhead.cpp
 ./build/ControlInputTest
 ./build/LoopSelectionTest
 ./build/LoopClockTest
 ./build/LayerWriterTest
 ./build/LanesTest
+./build/MoonwalkTest
 ./build/PlayheadTest

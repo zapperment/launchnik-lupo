@@ -12,7 +12,7 @@ void* JBox_Export_CreateNativeObject(const char iOperation[], const TJBox_Value 
 		return new CLupo(JBox_GetNumber(iParams[0]));
 	}
 	if (std::strcmp(iOperation, "Playhead") == 0) {
-		return new CPlayhead();
+		return new SPlayheads();
 	}
 	if (std::strcmp(iOperation, "Buffer") == 0 && iCount >= 2) {
 		// iParams are the frames and the request's serial, passed by
@@ -30,7 +30,8 @@ void JBox_Export_RenderRealtime(void* iPrivateState, const TJBox_PropertyDiff iP
 	static_cast<CLupo*>(iPrivateState)->RenderBatch(iPropertyDiffs, iDiffCount);
 }
 
-// The display and its playhead are drawn here and only show.
+// The display and its playhead are drawn here; the playhead's, on top, takes
+// the drags.
 void JBox_Export_Draw(const TJBox_DisplayArgs* iArgs) {
 	if (iArgs->fDisplayInfo.fID == kDisplayID_Display) {
 		DrawDisplay(*iArgs);
@@ -40,7 +41,11 @@ void JBox_Export_Draw(const TJBox_DisplayArgs* iArgs) {
 	}
 }
 
-void JBox_Export_Gesture(TJBox_GestureArgs* /*iArgs*/) {}
+void JBox_Export_Gesture(TJBox_GestureArgs* iArgs) {
+	if (iArgs->fDisplayInfo.fID == kDisplayID_Playhead) {
+		DragMarkers(*iArgs);
+	}
+}
 
 // The playhead is drawn again every 20 ms while the device runs.
 void JBox_Export_DisplaySetup(const TJBox_DisplayArgs* iArgs) {
