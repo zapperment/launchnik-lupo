@@ -42,7 +42,7 @@ The newest change of a **loop**: a **take**, an **overdub**, a **clear** or what
 _Avoid_: Last recording, history, layer
 
 **REC**:
-The button that records into the **selected loop** while the device is **running**: a **take** if the loop is **empty**, an **overdub** if not. A click starts recording on the next bar, and it goes on until REC is switched off, which ends it on the next bar, as Rec'n'Run's REC does; Launchnik's **record message** switches REC on and off too. If another loop is selected while REC is on, recording carries on there, as a new **take** or **overdub**.
+The button that records into the **selected loop** while the device is **running**: a **take** if the loop is **empty**, an **overdub** if not. A click starts recording on the next bar, and it goes on until REC is switched off, which ends it on the next bar, as Rec'n'Run's REC does. It flashes while it waits for the bar, to start or to end. Automation and the Combinator switch it on or off rather than click it; the button does not move their switch. Launchnik's **record message** switches REC on and off too. If another loop is selected while REC is on, recording carries on there, as a new **take** or **overdub**.
 _Avoid_: Arm, record mode
 
 **UNDO**:

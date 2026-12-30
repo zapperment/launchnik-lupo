@@ -132,6 +132,7 @@ private:
 	void ReleaseLoop(SLoop& ioLoop);
 	bool IsReady(int iSlot) const;
 	void AskForSpare(int iBars);
+	void SwitchRecording(bool iOn);
 	int TakeSpare(TJBox_UInt32 iFrames);
 
 	bool IsEmpty(int iLoop) const;

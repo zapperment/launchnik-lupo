@@ -41,6 +41,7 @@ local notify = {
 	"/custom_properties/thru",
 	"/custom_properties/run_held",
 	"/custom_properties/rec_held",
+	"/custom_properties/record",
 	"/custom_properties/undo_held",
 }
 for loop = 1, 8 do

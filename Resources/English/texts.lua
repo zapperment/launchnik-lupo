@@ -20,6 +20,7 @@ texts = {
 	["text_grid_32nd"] = "1/32",
 	["text_run"] = "Run",
 	["text_rec"] = "Rec",
+	["text_record"] = "Record",
 	["text_undo"] = "Undo",
 	["text_buffer_request"] = "Loop Memory",
 	["text_in_meter_frame"] = "Input Meter",

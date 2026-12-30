@@ -23,6 +23,7 @@ format_version = "4.0"
 --   requests for markers of lanes 1 to 3:   83 to 85
 --   MOONWALK of lanes 1 to 3, held:            86 to 88
 --   CLEAR of lanes 1 to 3, held:           89 to 91
+--   REC for automation, on or off:         92
 --   memory slots 1 to 32:                  101 to 132
 --   requests for memory slots 1 to 32:     141 to 172
 
@@ -90,6 +91,18 @@ local document_properties = {
 	run_held = held(4, "text_run"),
 	rec_held = held(5, "text_rec"),
 	undo_held = held(6, "text_undo"),
+	-- REC for automation and the Combinator: on or off rather than a press,
+	-- since a Combinator switch stays where it is, and a press while recording
+	-- waits for the next bar. The realtime code acts when it changes; REC on the
+	-- panel and Launchnik do not move it. Not saved, so that a song does not
+	-- open with REC on.
+	record = jbox.boolean{
+		property_tag = 92,
+		default = false,
+		persistence = "none",
+		ui_name = jbox.ui_text("text_record"),
+		ui_type = jbox.ui_selector{ jbox.ui_text("text_off_value"), jbox.ui_text("text_on_value") },
+	},
 }
 for loop = 1, 8 do
 	document_properties["loop_" .. loop .. "_held"] = held(10 + loop, "text_loop_" .. loop)
@@ -223,7 +236,8 @@ custom_properties = jbox.property_set{
 
 -- A property in this chart can be automated and is a target in the Combinator.
 -- As in Launchnik, the numbers from 256 up are ones no keyboard sends, so that
--- none presses a button by accident. RUN is left out, as the SDK requires.
+-- none presses a button by accident. RUN is left out, as the SDK requires, and
+-- REC is on or off instead of a press.
 -- Songs and Combinator patches may depend on these numbers: add new ones at the
 -- end.
 local midi_cc_chart = {
@@ -231,7 +245,7 @@ local midi_cc_chart = {
 	[13] = "/custom_properties/loop_level",
 	[256] = "/custom_properties/thru",
 	[257] = "/custom_properties/grid",
-	[258] = "/custom_properties/rec_held",
+	[258] = "/custom_properties/record",
 	[259] = "/custom_properties/undo_held",
 }
 for loop = 1, 8 do

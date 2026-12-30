@@ -210,6 +210,10 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 			}
 			continue;
 		}
+		if (diff.fObjectRef == fCustomProperties && diff.fPropertyTag == kRecordTag) {
+			SwitchRecording(IsPress(diff));
+			continue;
+		}
 		bool button = laneButton || diff.fPropertyTag == kRunHeldTag || diff.fPropertyTag == kRecHeldTag ||
 			diff.fPropertyTag == kUndoHeldTag ||
 			(diff.fPropertyTag >= kLoopHeldTag && diff.fPropertyTag < kLoopHeldTag + 8);
@@ -222,16 +226,7 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 		else if (diff.fPropertyTag == kRecHeldTag) {
 			// REC starts recording on the next bar, and switching it off
 			// ends it on the next bar (GLOSSARY.md, REC).
-			if (fRecording) {
-				fStopAtBar = !fStopAtBar;
-			}
-			else if (fStartAtBar) {
-				fStartAtBar = false;
-			}
-			else {
-				fStartAtBar = true;
-				AskForSpare(CControlInput::kDefaultBars);
-			}
+			SwitchRecording(fRecording ? fStopAtBar : !fStartAtBar);
 		}
 		else if (diff.fPropertyTag == kUndoHeldTag) {
 			fUndoClicked = true;
@@ -245,6 +240,22 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 		}
 	}
 	return clicked;
+}
+
+// REC on or off, from the next bar: a click on the button changes it, and
+// automation and the Combinator set it, so that setting it twice changes
+// nothing.
+void CLupo::SwitchRecording(bool iOn) {
+	if (fRecording) {
+		fStopAtBar = !iOn;
+	}
+	else if (iOn && !fStartAtBar) {
+		fStartAtBar = true;
+		AskForSpare(CControlInput::kDefaultBars);
+	}
+	else if (!iOn) {
+		fStartAtBar = false;
+	}
 }
 
 // The loop input and the control input, once a batch.
@@ -995,9 +1006,11 @@ void CLupo::UpdatePosition() {
 	fPosition = fFollowing ? JBox_LoadMOMPropertyAsNumber(fTransport, kJBox_TransportPlayPos) : fOwnPosition;
 
 	if (!fRunning && fRecording) {
+		const bool switchedOff = fStopAtBar;
 		StopRecording(false);
-		// REC stays on and records again once the device runs.
-		if (fSource == kPanel) {
+		// REC stays on and records again once the device runs, unless it was
+		// switched off and only waited for the bar.
+		if (fSource == kPanel && !switchedOff) {
 			fStartAtBar = true;
 		}
 	}
@@ -1486,13 +1499,13 @@ TJBox_Float64 CLupo::Level(TJBox_Tag iTag) const {
 // The buttons look inactive while the device is off or bypassed.
 void CLupo::StoreLights(bool iActive) {
 	int run = iActive ? (fRunning ? 1 : 0) : 2;
-	// REC flashes while armed or waiting for the next bar, changing every
-	// quarter of a second.
+	// REC flashes while armed or waiting for the next bar, to start or to end
+	// recording, changing every quarter of a second.
 	++fBatches;
 	const TJBox_UInt64 quarter = static_cast<TJBox_UInt64>(fSampleRate / 4 / kBatchSize) + 1;
 	bool flash = (fBatches / quarter) % 2 == 0;
-	bool waiting = (fArmed || fStartAtBar) && !fRecording;
-	int rec = iActive ? ((fRecording || (waiting && flash)) ? 1 : 0) : 2;
+	bool waiting = fRecording ? fStopAtBar : (fArmed || fStartAtBar);
+	int rec = iActive ? ((waiting ? flash : fRecording) ? 1 : 0) : 2;
 	int undo = iActive && fStep != kNoStep ? 0 : 2;
 	int loop = fSelection.Selected() + 1;
 	if (run != fLastRunLightFrame) {
