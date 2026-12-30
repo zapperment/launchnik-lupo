@@ -133,6 +133,7 @@ private:
 	bool IsReady(int iSlot) const;
 	void AskForSpare(int iBars);
 	void SwitchRecording(bool iOn);
+	TJBox_Float64 RecordingGrid() const;
 	int TakeSpare(TJBox_UInt32 iFrames);
 
 	bool IsEmpty(int iLoop) const;
@@ -226,7 +227,7 @@ private:
 	int fSpare;
 
 	// Recording: what started it, the bars an empty loop gets, and changes
-	// waiting for the next bar (REC on the panel).
+	// waiting for the next bar or the loop's start (REC, see RecordingGrid).
 	bool fRecording;
 	ESource fSource;
 	int fSourceBars;

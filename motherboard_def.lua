@@ -93,7 +93,7 @@ local document_properties = {
 	undo_held = held(6, "text_undo"),
 	-- REC for automation and the Combinator: on or off rather than a press,
 	-- since a Combinator switch stays where it is, and a press while recording
-	-- waits for the next bar. The realtime code acts when it changes; REC on the
+	-- waits before it ends. The realtime code acts when it changes; REC on the
 	-- panel and Launchnik do not move it. Not saved, so that a song does not
 	-- open with REC on.
 	record = jbox.boolean{
@@ -186,9 +186,10 @@ local rt_properties = {
 	display_loop_position = frame(30, "text_display_position", 4097),
 	-- What the display shows of the selected loop (docs/adr/0004): its
 	-- number, bars, state and whether its step can be undone, as
-	-- "loop;bars;state;undo" (state: N no loop selected, E empty, P playing,
-	-- S stopped, A armed or waiting for the next bar, T recording a take,
-	-- O recording an overdub; undo: U or -).
+	-- "loop;bars;state;undo;wait" (state: N no loop selected, E empty, P playing,
+	-- S stopped, A armed or waiting to record, T recording a take,
+	-- O recording an overdub; undo: U or -; wait: how many bars until REC starts
+	-- or ends recording, 0 when it does not wait).
 	display_info = jbox.string{ max_size = 32 },
 	-- Overviews of what the loop's lanes keep, one after the other, and of
 	-- the step's layer, while that is on this loop: 400 characters each, '0'

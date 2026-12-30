@@ -30,7 +30,7 @@ _Avoid_: Active loop, current loop
 ## Recording
 
 **Take**:
-The first recording into an **empty** **loop**, starting on a bar. Started by Launchnik, it lasts exactly one **length**, after which the loop plays back what was recorded; started by **REC**, it goes on round after round until REC is switched off, each round after the first added to what the loop holds.
+The first recording into an **empty** **loop**. Started by Launchnik, it starts at one of its switch points and lasts exactly one **length**, after which the loop plays back what was recorded; started by **REC**, it starts with the loop and goes on round after round until the end of the round in which REC is switched off, each round after the first added to what the loop holds.
 _Avoid_: First pass, recording (that is what REC does); in Rec'n'Run a take also covers overdubs, here it does not
 
 **Overdub**:
@@ -42,7 +42,7 @@ The newest change of a **loop**: a **take**, an **overdub**, a **clear** or what
 _Avoid_: Last recording, history, layer
 
 **REC**:
-The button that records into the **selected loop** while the device is **running**: a **take** if the loop is **empty**, an **overdub** if not. A click starts recording on the next bar, and it goes on until REC is switched off, which ends it on the next bar, as Rec'n'Run's REC does. It flashes while it waits for the bar, to start or to end. Automation and the Combinator switch it on or off rather than click it; the button does not move their switch. Launchnik's **record message** switches REC on and off too. If another loop is selected while REC is on, recording carries on there, as a new **take** or **overdub**.
+The button that records into the **selected loop** while the device is **running**: a **take** if the loop is **empty**, an **overdub** if not. A click starts recording, and it goes on until REC is switched off. An overdub starts and ends on the next bar, as with Rec'n'Run's REC; a take waits for the start of its loop, and ends at the end of a round, so that it is complete. It flashes while it waits, to start or to end, and the display counts down the bars. Automation and the Combinator switch it on or off rather than click it; the button does not move their switch. Launchnik's **record message** switches REC on and off too. If another loop is selected while REC is on, recording carries on there, as a new **take** or **overdub**.
 _Avoid_: Arm, record mode
 
 **UNDO**:

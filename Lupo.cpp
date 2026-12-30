@@ -224,8 +224,7 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 			fRunning = !fRunning;
 		}
 		else if (diff.fPropertyTag == kRecHeldTag) {
-			// REC starts recording on the next bar, and switching it off
-			// ends it on the next bar (GLOSSARY.md, REC).
+			// See GLOSSARY.md, REC.
 			SwitchRecording(fRecording ? fStopAtBar : !fStartAtBar);
 		}
 		else if (diff.fPropertyTag == kUndoHeldTag) {
@@ -242,7 +241,7 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 	return clicked;
 }
 
-// REC on or off, from the next bar: a click on the button changes it, and
+// REC on or off, from the next bar or loop start (RecordingGrid): a click on the button changes it, and
 // automation and the Combinator set it, so that setting it twice changes
 // nothing.
 void CLupo::SwitchRecording(bool iOn) {
@@ -256,6 +255,17 @@ void CLupo::SwitchRecording(bool iOn) {
 	else if (!iOn) {
 		fStartAtBar = false;
 	}
+}
+
+// What REC waits for, as ticks between the places where it may start or end
+// recording: a take starts and ends with its loop, so that it is complete, and
+// an overdub on any bar.
+TJBox_Float64 CLupo::RecordingGrid() const {
+	if (fRecording) {
+		return fStep == kTakeStep ? LoopLength(fStepLoop) : fBarLength;
+	}
+	const int loop = fSelection.Selected();
+	return loop >= 0 && IsEmpty(loop) ? CControlInput::kDefaultBars * fBarLength : fBarLength;
 }
 
 // The loop input and the control input, once a batch.
@@ -1163,10 +1173,10 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 	const bool thru = JBox_GetBoolean(JBox_LoadMOMPropertyByTag(fCustomProperties, kThruTag));
 	const float inputGain = static_cast<float>(Level(kInputLevelTag));
 	const float loopGain = static_cast<float>(Level(kLoopLevelTag));
-	// REC waits for the next bar to start or end recording.
+	// REC waits for a bar or the loop's start to start or end recording.
 	int barStart = -1;
 	if (fRunning && (fStartAtBar || fStopAtBar)) {
-		barStart = LoopClock::BarStart(fPosition, fTicksPerFrame, fBarLength, kBatchSize);
+		barStart = LoopClock::BarStart(fPosition, fTicksPerFrame, RecordingGrid(), kBatchSize);
 	}
 	bool heard[Lanes::kCount] = {};
 	for (int lane = 0; lane < Lanes::kCount; ++lane) {
@@ -1367,6 +1377,9 @@ void CLupo::StoreDisplay() {
 	info[at++] = state;
 	info[at++] = ';';
 	info[at++] = fStep != kNoStep && fStepLoop == loopIndex ? 'U' : '-';
+	info[at++] = ';';
+	const bool waiting = fRunning && (fRecording ? fStopAtBar && fStepLoop == loopIndex : fStartAtBar);
+	AppendNumber(waiting ? LoopClock::BarsUntilStart(fPosition, RecordingGrid(), fBarLength) : 0, info, at);
 	info[at] = 0;
 	if (std::strcmp(info, fShownInfo) != 0) {
 		JBox_SetRTStringData(fDisplayInfo, static_cast<TJBox_SizeT>(at), reinterpret_cast<const TJBox_UInt8*>(info));

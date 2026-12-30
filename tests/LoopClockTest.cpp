@@ -38,6 +38,25 @@ void TestNoBarStartsInTheBatch() {
 	CHECK(LoopClock::BarStart(0.0, kTicksPerFrame, 0.0, 64) == -1);
 }
 
+void TestALoopStartsWhereItsLengthHasGoneBy() {
+	const double loop = 4 * kBar;
+	CHECK(LoopClock::BarStart(kBar, kTicksPerFrame, loop, 64) == -1);
+	CHECK(LoopClock::BarStart(loop, kTicksPerFrame, loop, 64) == 0);
+	CHECK(LoopClock::BarStart(3 * loop - 10 * kTicksPerFrame, kTicksPerFrame, loop, 64) == 10);
+}
+
+void TestBarsUntilALoopStarts() {
+	const double loop = 4 * kBar;
+	CHECK(LoopClock::BarsUntilStart(0.0, loop, kBar) == 4);
+	CHECK(LoopClock::BarsUntilStart(kBar * 0.5, loop, kBar) == 4);
+	CHECK(LoopClock::BarsUntilStart(kBar, loop, kBar) == 3);
+	CHECK(LoopClock::BarsUntilStart(kBar * 3.5, loop, kBar) == 1);
+	CHECK(LoopClock::BarsUntilStart(loop - 0.001, loop, kBar) == 1);
+	CHECK(LoopClock::BarsUntilStart(loop + kBar * 2, loop, kBar) == 2);
+	CHECK(LoopClock::BarsUntilStart(kBar * 0.5, kBar, kBar) == 1);
+	CHECK(LoopClock::BarsUntilStart(0.0, 0.0, kBar) == 1);
+}
+
 void TestFramesForALoop() {
 	// Four bars at 120 BPM take eight seconds.
 	CHECK(LoopClock::FramesFor(4 * kBar, kTicksPerFrame) == 384000);
@@ -185,6 +204,8 @@ int main() {
 	TestABarStartsAtTheFirstFrameOnABarLine();
 	TestABarStartsLaterInTheBatch();
 	TestNoBarStartsInTheBatch();
+	TestALoopStartsWhereItsLengthHasGoneBy();
+	TestBarsUntilALoopStarts();
 	TestFramesForALoop();
 	TestFrameAtAPosition();
 	TestReverseGoesBackwardsFrameByFrame();

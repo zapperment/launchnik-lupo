@@ -295,12 +295,13 @@ void DrawDisplay(const TJBox_DisplayArgs& iArgs) {
 	if (iArgs.fDisplayInfo.fParamCount < kParamCount) {
 		return;
 	}
-	// "loop;bars;state;undo" (motherboard_def.lua).
+	// "loop;bars;state;undo;wait" (motherboard_def.lua).
 	char info[33];
 	const int infoLength = Load(iArgs.fParams[kParam_Info], info, 32);
 	int fields[2] = { 0, 0 };
 	char state = 'N';
 	char undo = '-';
+	int wait = 0;
 	int field = 0;
 	for (int i = 0; i < infoLength; ++i) {
 		if (info[i] == ';') {
@@ -314,6 +315,9 @@ void DrawDisplay(const TJBox_DisplayArgs& iArgs) {
 		}
 		else if (field == 3) {
 			undo = info[i];
+		}
+		else if (field == 4 && info[i] >= '0' && info[i] <= '9') {
+			wait = wait * 10 + (info[i] - '0');
 		}
 	}
 	const int loop = fields[0];
@@ -333,6 +337,15 @@ void DrawDisplay(const TJBox_DisplayArgs& iArgs) {
 			Append(bars == 1 ? " BAR" : " BARS", line, at);
 		}
 		Append("   ", line, at);
+		// Counts down the bars while REC waits.
+		if (wait > 0 && (state == 'A' || state == 'T' || state == 'O')) {
+			Append(state == 'A' ? "REC IN " : "REC ENDS IN ", line, at);
+			if (wait >= 10) {
+				line[at++] = static_cast<char>('0' + wait / 10);
+			}
+			line[at++] = static_cast<char>('0' + wait % 10);
+			state = 0;
+		}
 		switch (state) {
 		case 'E': Append("EMPTY", line, at); break;
 		case 'P': Append("PLAYING", line, at); break;
