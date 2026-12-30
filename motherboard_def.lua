@@ -50,7 +50,9 @@ end
 
 -- A button held down: true while held. The realtime code takes each press
 -- for one click and decides itself what it does, since Launchnik switches
--- the same things through its messages. Not saved and not automatable.
+-- the same things through its messages. Not saved, so that a song never opens
+-- with a button held; automation and the Combinator record and play presses
+-- (see midi_cc_chart).
 local function held(tag, name)
 	return jbox.boolean{
 		property_tag = tag,
@@ -219,11 +221,30 @@ custom_properties = jbox.property_set{
 	},
 }
 
+-- A property in this chart can be automated and is a target in the Combinator.
+-- As in Launchnik, the numbers from 256 up are ones no keyboard sends, so that
+-- none presses a button by accident. RUN is left out, as the SDK requires.
+-- Songs and Combinator patches may depend on these numbers: add new ones at the
+-- end.
+local midi_cc_chart = {
+	[12] = "/custom_properties/input_level",
+	[13] = "/custom_properties/loop_level",
+	[256] = "/custom_properties/thru",
+	[257] = "/custom_properties/grid",
+	[258] = "/custom_properties/rec_held",
+	[259] = "/custom_properties/undo_held",
+}
+for loop = 1, 8 do
+	midi_cc_chart[259 + loop] = "/custom_properties/loop_" .. loop .. "_held"
+end
+for index, button in ipairs({ "select", "reverse", "mute", "solo", "moonwalk", "clear" }) do
+	for lane = 1, 3 do
+		midi_cc_chart[267 + (index - 1) * 3 + lane] = "/custom_properties/lane_" .. lane .. "_" .. button .. "_held"
+	end
+end
+
 midi_implementation_chart = {
-	midi_cc_chart = {
-		[12] = "/custom_properties/input_level",
-		[13] = "/custom_properties/loop_level",
-	},
+	midi_cc_chart = midi_cc_chart,
 }
 
 remote_implementation_chart = {
