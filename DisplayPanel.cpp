@@ -27,7 +27,10 @@ const TJBox_UInt32 kPlayheadParam_Markers = 5;
 const TJBox_UInt32 kPlayheadParam_MorePositions = 8;
 // Of the loop itself.
 const TJBox_UInt32 kPlayheadParam_LoopPosition = 10;
-const TJBox_UInt32 kPlayheadParamCount = 11;
+const TJBox_UInt32 kPlayheadParam_Moonwalk = 11;
+// Of lane 1; those of the others follow.
+const TJBox_UInt32 kPlayheadParam_Stretch = 12;
+const TJBox_UInt32 kPlayheadParamCount = 15;
 const int kLastPosition = 4096;
 
 // The layout, in pixels of the panel from the top left corner of the
@@ -69,12 +72,18 @@ const TJBox_Color kRecording = JBOX_COLOR_O(0xff, 0x5a, 0x3c);
 const TJBox_Color kDark = JBOX_COLOR_O(0x08, 0x14, 0x08);
 // The buttons while on; mute and solo as Launchnik's.
 const TJBox_Color kReverseOn = JBOX_COLOR_O(0xff, 0x7a, 0xd8);
-// A moonwalk has a row along the bottom of its lane, with the stretches that
-// play backwards. It shows time, not audio, so a playhead of its own goes
+// The moonwalk has a row along the bottom of a lane that holds audio, with the
+// stretches that play backwards. It shows time, not audio, so a playhead of its own goes
 // along it, always forwards.
 const TJBox_Color kReversedStretch = JBOX_COLOR(0xff, 0x7a, 0xd8, 0xc0);
+// One that was switched off.
+const TJBox_Color kStretchOff = JBOX_COLOR(0xff, 0x7a, 0xd8, 0x38);
 const TJBox_Color kMoonwalkRow = JBOX_COLOR_O(0x24, 0x14, 0x22);
-const TJBox_Float32 kRowHeight = 36.0f;
+const TJBox_Float32 kRowHeight = 60.0f;
+// How near to a stretch narrower than twice this a click may be.
+const TJBox_Float32 kStretchDistance = 15.0f;
+// Between stretches that meet.
+const TJBox_Float32 kStretchGap = 4.0f;
 const TJBox_Float32 kRowPlayheadWidth = 14.0f;
 const TJBox_Color kMuteOn = JBOX_COLOR_O(0xff, 0xd2, 0x3c);
 const TJBox_Color kSoloOn = JBOX_COLOR_O(0x5a, 0xa8, 0xff);
@@ -151,8 +160,8 @@ TJBox_Float32 LaneTop(int iLane) {
 // The overview's columns as bars mirrored around the middle of the lane.
 void DrawOverview(const char iPeaks[], int iCount, int iLane, TJBox_Color iColor) {
 	const TJBox_Float32 middle = LaneTop(iLane) + kLaneHeight / 2.0f;
-	// Clear of the markers' tabs.
-	const TJBox_Float32 half = kLaneHeight / 2.0f - kMarkerTab;
+	// Clear of the markers' tabs and the moonwalk's row.
+	const TJBox_Float32 half = kLaneHeight / 2.0f - kRowHeight;
 	const TJBox_Float32 width = (kWaveRight - kWaveLeft) / CLupo::kColumns;
 	for (int column = 0; column < iCount && column < CLupo::kColumns; ++column) {
 		int peak = iPeaks[column] - '0';
@@ -262,15 +271,95 @@ bool FindMarker(const TJBox_Point& iPoint, const SLanes& iLanes, int& oLane, boo
 	return false;
 }
 
-// The stretches of a lane that its moonwalk plays backwards; iTurns are iCount
-// places, two characters each. An odd last one lasts to the loop's end.
-void DrawMoonwalk(const char iTurns[], int iCount, int iLane, int iUnits) {
+// The turns of lane iLane's moonwalk in the iSize characters of display_moonwalk
+// (motherboard_def.lua), two characters each, or nullptr if there are none.
+const char* FindTurns(const char iText[], int iSize, int iLane, int& oCount) {
+	int at = 0;
+	for (int lane = 0; at < iSize; ++lane) {
+		const int turns = iText[at] - '0';
+		if (turns < 0 || at + 1 + 2 * turns > iSize) {
+			break;
+		}
+		if (lane == iLane) {
+			oCount = turns;
+			return iText + at + 1;
+		}
+		at += 1 + 2 * turns;
+	}
+	oCount = 0;
+	return nullptr;
+}
+
+// Stretch iStretch of a moonwalk's iCount turns, in 32nd notes; an odd last
+// turn starts one that lasts to the loop's end. Returns whether it is on.
+bool LoadStretch(const char iTurns[], int iCount, int iStretch, int iUnits, int& oFrom, int& oTo) {
+	const int turn = 2 * iStretch;
+	oFrom = LoadPair(iTurns + 2 * turn);
+	oTo = turn + 1 < iCount ? LoadPair(iTurns + 2 * turn + 2) : iUnits;
+	const bool off = iTurns[2 * turn] - '0' >= CLupo::kStretchOff;
+	if (off) {
+		oFrom -= CLupo::kStretchOff * 64;
+	}
+	return !off;
+}
+
+// Where in a lane's moonwalk a click at iPoint, in the display's units, is: in a
+// stretch it is on or near, or else where there is none. False if it is not on
+// a moonwalk's row.
+bool FindInMoonwalk(const TJBox_Point& iPoint, const SLanes& iLanes, const TJBox_Value& iMoonwalk, int& oLane, int& oUnit) {
+	const TJBox_Float32 x = iPoint.fX * kPixelsPerUnit;
+	const TJBox_Float32 y = iPoint.fY * kPixelsPerUnit;
+	char text[CLupo::kMoonwalkCharacters + 1];
+	const int size = Load(iMoonwalk, text, CLupo::kMoonwalkCharacters);
+	for (int lane = 0; lane < Lanes::kCount; ++lane) {
+		const TJBox_Float32 bottom = LaneTop(lane) + kLaneHeight;
+		if (iLanes.fLanes[lane].fEmpty || x < kWaveLeft || x > kWaveRight || y < bottom - kRowHeight || y > bottom) {
+			continue;
+		}
+		int count = 0;
+		const char* turns = FindTurns(text, size, lane, count);
+		oLane = lane;
+		oUnit = static_cast<int>((x - kWaveLeft) / (kWaveRight - kWaveLeft) * iLanes.fUnits);
+		if (oUnit >= iLanes.fUnits) {
+			oUnit = iLanes.fUnits - 1;
+		}
+		TJBox_Float32 nearest = kStretchDistance;
+		for (int stretch = 0; turns != nullptr && 2 * stretch < count; ++stretch) {
+			int from = 0;
+			int to = 0;
+			LoadStretch(turns, count, stretch, iLanes.fUnits, from, to);
+			const TJBox_Float32 left = UnitX(from, iLanes.fUnits);
+			const TJBox_Float32 right = UnitX(to, iLanes.fUnits);
+			const TJBox_Float32 distance = x < left ? left - x : (x > right ? x - right : 0.0f);
+			if (distance < nearest && (distance <= 0.0f || right - left < 2.0f * kStretchDistance)) {
+				nearest = distance;
+				oUnit = from;
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
+// The stretches of a lane that its moonwalk plays backwards, over the lines of
+// the grid, whose steps a click adds.
+void DrawMoonwalk(const char iTurns[], int iCount, int iLane, int iUnits, int iGridUnits) {
 	const TJBox_Float32 bottom = LaneTop(iLane) + kLaneHeight;
 	Fill(kWaveLeft, bottom - kRowHeight, kWaveRight, bottom, kMoonwalkRow);
-	for (int turn = 0; turn < iCount; turn += 2) {
-		const int from = LoadPair(iTurns + 2 * turn);
-		const int to = turn + 1 < iCount ? LoadPair(iTurns + 2 * turn + 2) : iUnits;
-		Fill(UnitX(from, iUnits), bottom - kRowHeight, UnitX(to, iUnits), bottom, kReversedStretch);
+	if (iUnits / iGridUnits <= kMostGridLines) {
+		for (int unit = iGridUnits; unit < iUnits; unit += iGridUnits) {
+			const TJBox_Float32 x = UnitX(unit, iUnits);
+			Fill(x - 1.5f, bottom - kRowHeight, x + 1.5f, bottom, kStretchOff);
+		}
+	}
+	for (int stretch = 0; 2 * stretch < iCount; ++stretch) {
+		int from = 0;
+		int to = 0;
+		const bool on = LoadStretch(iTurns, iCount, stretch, iUnits, from, to);
+		const TJBox_Float32 left = UnitX(from, iUnits);
+		const TJBox_Float32 right = UnitX(to, iUnits);
+		const TJBox_Float32 gap = right - left > 3.0f * kStretchGap ? kStretchGap : 0.0f;
+		Fill(left, bottom - kRowHeight, right - gap, bottom, on ? kReversedStretch : kStretchOff);
 	}
 }
 
@@ -376,7 +465,6 @@ void DrawDisplay(const TJBox_DisplayArgs& iArgs) {
 	const int stepCount = Load(iArgs.fParams[kParam_Step], step, CLupo::kColumns);
 	char moonwalks[CLupo::kMoonwalkCharacters + 1];
 	const int moonwalksCount = Load(iArgs.fParams[kParam_Moonwalk], moonwalks, CLupo::kMoonwalkCharacters);
-	int moonwalkAt = 0;
 	for (int lane = 0; lane < Lanes::kCount; ++lane) {
 		const SLaneState& state = lanes.fLanes[lane];
 		const TJBox_Float32 top = LaneTop(lane);
@@ -439,18 +527,10 @@ void DrawDisplay(const TJBox_DisplayArgs& iArgs) {
 			}
 		}
 
-		// One count and its turns per lane, one lane after the other.
-		if (moonwalkAt < moonwalksCount) {
-			const int turns = moonwalks[moonwalkAt] - '0';
-			if (turns >= 0 && moonwalkAt + 1 + 2 * turns <= moonwalksCount) {
-				if (state.fMoonwalk) {
-					DrawMoonwalk(moonwalks + moonwalkAt + 1, turns, lane, lanes.fUnits);
-				}
-				moonwalkAt += 1 + 2 * turns;
-			}
-			else {
-				moonwalkAt = moonwalksCount;
-			}
+		int turnCount = 0;
+		const char* turns = FindTurns(moonwalks, moonwalksCount, lane, turnCount);
+		if (turns != nullptr && !state.fEmpty) {
+			DrawMoonwalk(turns, turnCount, lane, lanes.fUnits, lanes.fGridUnits);
 		}
 
 		// MOONWALK works REV, so they are joined; it is red while it listens.
@@ -525,7 +605,7 @@ void DrawPlayhead(const TJBox_DisplayArgs& iArgs) {
 	const double loopAt = playheads->fLoop.Update(loopPosition >= 1 && loopPosition <= kLastPosition
 		? static_cast<double>(loopPosition - 1) / static_cast<double>(kLastPosition - 1) : -1.0, speed, iArgs.fTimeStamp.fSystemClockUS);
 	for (int lane = 0; lane < Lanes::kCount && loopAt >= 0.0; ++lane) {
-		if (lanes.fLanes[lane].fMoonwalk && !lanes.fLanes[lane].fEmpty) {
+		if (!lanes.fLanes[lane].fEmpty) {
 			const TJBox_Float32 left = kWaveLeft + (kWaveRight - kWaveLeft - kRowPlayheadWidth) * static_cast<TJBox_Float32>(loopAt);
 			Fill(left, LaneTop(lane) + kLaneHeight - kRowHeight, left + kRowPlayheadWidth, LaneTop(lane) + kLaneHeight, kPlayhead);
 		}
@@ -556,13 +636,14 @@ void DrawPlayhead(const TJBox_DisplayArgs& iArgs) {
 			left = kWaveRight - kPlayheadWidth;
 		}
 		// It keeps out of the moonwalk's row, which is not about where it is.
-		Fill(left, LaneTop(lane), left + kPlayheadWidth, LaneTop(lane) + kLaneHeight - (lanes.fLanes[lane].fMoonwalk ? kRowHeight : 0.0f), kPlayhead);
+		Fill(left, LaneTop(lane), left + kPlayheadWidth, LaneTop(lane) + kLaneHeight - kRowHeight, kPlayhead);
 	}
 }
 
 // The part that plays stays as it is while a marker is dragged, and changes
 // when it is dropped: only then is the realtime code, which keeps the
-// markers, asked to move it (Lanes::Request).
+// markers, asked to move it (Lanes::Request). A click on a moonwalk switches a
+// stretch off or on, or adds one, at once.
 void DragMarkers(TJBox_GestureArgs& ioArgs) {
 	if (ioArgs.fDisplayInfo.fParamCount < kPlayheadParamCount || ioArgs.fTap != kJBox_TapRegular || ioArgs.fCall == kJBox_OnMenu) {
 		return;
@@ -574,7 +655,18 @@ void DragMarkers(TJBox_GestureArgs& ioArgs) {
 	}
 	SMarkerDrag& drag = playheads->fDrag;
 	if (ioArgs.fCall == kJBox_OnTap) {
+		drag.fActive = false;
 		drag.fLoop = LoadLoop(ioArgs.fParams[kPlayheadParam_Info]);
+		int lane = 0;
+		int unit = 0;
+		if (drag.fLoop >= 0 && FindInMoonwalk(ioArgs.fStartState.fPoint, lanes, ioArgs.fParams[kPlayheadParam_Moonwalk], lane, unit)) {
+			const TJBox_UInt32 param = kPlayheadParam_Stretch + lane;
+			const int previous = static_cast<int>(JBox_GetNumber(ioArgs.fParams[param]) + 0.5);
+			ioArgs.fParams[param] = JBox_MakeNumber(Lanes::Request(drag.fLoop, false, unit, previous));
+			ioArgs.fGestureNameKey = "text_switch_stretch";
+			ioArgs.fConsumeFlag = true;
+			return;
+		}
 		drag.fActive = drag.fLoop >= 0 && FindMarker(ioArgs.fStartState.fPoint, lanes, drag.fLane, drag.fEnd);
 		if (drag.fActive) {
 			drag.fMarkers = lanes.fLanes[drag.fLane].fMarkers;
