@@ -14,7 +14,7 @@ This takes the place of the **slice** (docs/adr/0008) and of a reverse switch fo
 
 ## Consequences
 
-- The realtime code may only write its own properties, so it could not reset settings that are saved in the song. It keeps them itself, and the buttons only report clicks. The settings can therefore not be automated and are not saved, like the loops themselves (docs/adr/0003).
+- The realtime code may only write its own properties, so it could not reset settings that are saved in the song. It keeps them itself, and the buttons only report clicks. The settings are therefore not saved, like the loops themselves (docs/adr/0003), and automation and the Combinator press the buttons rather than set the settings: what a press of REV, MUTE or SOLO does depends on how the lane was.
 - An overdub in a lane of its own keeps its memory, where before it was added to the loop. A device holds up to 24 lanes, and has 32 memory slots.
 
 ## Considered options

@@ -12,8 +12,13 @@ namespace LoopClock {
 double PositionInLoop(double iPosition, double iLength);
 
 // The first of iFrames frames, from iPosition on and iTicksPerFrame apart, at
-// which a bar of iBarLength ticks starts, or -1 if none does.
+// which a bar of iBarLength ticks starts, or -1 if none does. The same goes for
+// a loop, given its length.
 int BarStart(double iPosition, double iTicksPerFrame, double iBarLength, int iFrames);
+
+// How many bars of iBarLength ticks it takes from iPosition until a loop of
+// iLength ticks starts, the bar that is playing included: at least 1.
+int BarsUntilStart(double iPosition, double iLength, double iBarLength);
 
 // How many frames a loop of iLength ticks takes at iTicksPerFrame.
 unsigned FramesFor(double iLength, double iTicksPerFrame);

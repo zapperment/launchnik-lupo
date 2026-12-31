@@ -179,6 +179,109 @@ void TestTurnsMoveWithTheTimeSignature() {
 
 }
 
+void TestAStretchCanBeSwitchedOffAndOn() {
+	CMoonwalk moonwalk;
+	Play(moonwalk, 0.0, 2 * kBar, { { 3, 6 }, { 11, 13 } });
+	const int units = 32;
+	moonwalk.Switch(6, units);
+	CHECK(moonwalk.IsOff(0) && !moonwalk.IsOff(1) && moonwalk.Count() == 4);
+	CHECK(Play(moonwalk, 2 * kBar, 2 * kBar, {}).Repeats(">>>>>>>>>>><<>>>"));
+	// Its end is not in it, and neither is what lies between.
+	moonwalk.Switch(12, units);
+	moonwalk.Switch(26, units);
+	CHECK(moonwalk.IsOff(0) && !moonwalk.IsOff(1));
+	moonwalk.Switch(25, units);
+	CHECK(Play(moonwalk, 4 * kBar, kBar, {}).Repeats(">>>>>>>>>>>>>>>>"));
+	CHECK(moonwalk.IsOn());
+	moonwalk.Switch(11, units);
+	moonwalk.Switch(22, units);
+	CHECK(Play(moonwalk, 5 * kBar, kBar, {}).Repeats(">>><<<>>>>><<>>>"));
+}
+
+void TestTheLastStretchCanBeSwitchedOff() {
+	CMoonwalk moonwalk;
+	Play(moonwalk, 0.0, 2 * kBar, { { 12, 16 } });
+	CHECK(moonwalk.Count() == 1);
+	moonwalk.Switch(31, 32);
+	CHECK(Play(moonwalk, 2 * kBar, kBar, {}).Repeats(">>>>>>>>>>>>>>>>"));
+}
+
+void TestPlayingOnKeepsOtherStretchesOff() {
+	CMoonwalk moonwalk;
+	Play(moonwalk, 0.0, 9 * kSixteenth, { { 5, 7 } });
+	moonwalk.Switch(10, 32);
+	// One after it, and, in the next round, one before it.
+	Play(moonwalk, 9 * kSixteenth, 7 * kSixteenth, { { 11, 13 } });
+	Play(moonwalk, kBar, kBar, { { 17, 18 } });
+	CHECK(moonwalk.Count() == 6 && !moonwalk.IsOff(0) && moonwalk.IsOff(1) && !moonwalk.IsOff(2));
+	CHECK(Play(moonwalk, 2 * kBar, kBar, {}).Repeats("><>>>>>>>>><<>>>"));
+}
+
+void TestAStretchPlayedAgainIsOn() {
+	CMoonwalk moonwalk;
+	Play(moonwalk, 0.0, 6 * kSixteenth, { { 4, 5 } });
+	moonwalk.Switch(8, 32);
+	CHECK(moonwalk.IsOff(0));
+	// Up to where it starts, in the next round.
+	Play(moonwalk, 6 * kSixteenth, 15 * kSixteenth, { { 16 + 2, 16 + 4 } });
+	CHECK(moonwalk.Count() == 2 && !moonwalk.IsOff(0));
+}
+
+void TestANewMoonwalkHasNothingOff() {
+	CMoonwalk moonwalk;
+	Play(moonwalk, 0.0, 2 * kBar, { { 3, 6 } });
+	moonwalk.Switch(6, 32);
+	Play(moonwalk, 2 * kBar, kBar, { { 32 + 8, 32 + 9 } });
+	CHECK(moonwalk.Count() == 2 && !moonwalk.IsOff(0));
+}
+
+void TestStepsCanBeAdded() {
+	CMoonwalk moonwalk;
+	// Anywhere in the third sixteenth, and in the last one.
+	moonwalk.AddStep(5, kBar, kSixteenthGrid);
+	moonwalk.AddStep(31, kBar, kSixteenthGrid);
+	CHECK(moonwalk.IsOn() && !moonwalk.IsListening() && moonwalk.Count() == 3);
+	CHECK(Play(moonwalk, 0.0, 2 * kBar, {}).Repeats(">><>>>>>>>>>>>><"));
+	moonwalk.AddStep(20, kBar, 8);
+	CHECK(Play(moonwalk, 0.0, kBar, {}).Repeats(">><>>>>><<<<>>><"));
+}
+
+void TestAddedStepsStaySeparate() {
+	CMoonwalk moonwalk;
+	moonwalk.AddStep(8, kBar, kSixteenthGrid);
+	moonwalk.AddStep(12, kBar, kSixteenthGrid);
+	moonwalk.AddStep(10, kBar, kSixteenthGrid);
+	CHECK(moonwalk.Count() == 6);
+	CHECK(Play(moonwalk, 0.0, kBar, {}).Repeats(">>>><<<>>>>>>>>>"));
+	CHECK(moonwalk.Switch(11, 32));
+	CHECK(moonwalk.IsOff(1) && Play(moonwalk, 0.0, kBar, {}).Repeats(">>>><><>>>>>>>>>"));
+	// One in front of it moves on what is off.
+	moonwalk.AddStep(0, kBar, kSixteenthGrid);
+	CHECK(!moonwalk.IsOff(1) && moonwalk.IsOff(2) && !moonwalk.IsOff(3));
+	CHECK(Play(moonwalk, 0.0, kBar, {}).Repeats("<>>><><>>>>>>>>>"));
+}
+
+void TestAStepOnlyFillsWhatIsFree() {
+	CMoonwalk moonwalk;
+	moonwalk.AddStep(4, kBar, kSixteenthGrid);
+	moonwalk.AddStep(10, kBar, kSixteenthGrid);
+	moonwalk.AddStep(8, kBar, 16);
+	CHECK(moonwalk.Count() == 6 && moonwalk.Turn(2, 32) == 6 && moonwalk.Turn(3, 32) == 10);
+	// Nothing to add on a stretch.
+	moonwalk.AddStep(4, kBar, kSixteenthGrid);
+	CHECK(moonwalk.Count() == 6);
+	CHECK(!moonwalk.Switch(20, 32));
+}
+
+void TestNoMoreStepsThanFit() {
+	CMoonwalk moonwalk;
+	for (int unit = 0; unit < 4 * 32; unit += 2) {
+		moonwalk.AddStep(unit, 4 * kBar, 1);
+	}
+	CHECK(moonwalk.Count() == CMoonwalk::kMost);
+	CHECK(moonwalk.Turn(CMoonwalk::kMost - 1, 4 * 32) == CMoonwalk::kMost - 1);
+}
+
 int main() {
 	TestTheMoonwalkRepeatsWhatWasHeld();
 	TestItIsBackwardsAtOnce();
@@ -194,5 +297,14 @@ int main() {
 	TestMoreStretchesThanFitAreLeftOut();
 	TestALoopThatEndsOffTheGrid();
 	TestTurnsMoveWithTheTimeSignature();
+	TestAStretchCanBeSwitchedOffAndOn();
+	TestTheLastStretchCanBeSwitchedOff();
+	TestPlayingOnKeepsOtherStretchesOff();
+	TestAStretchPlayedAgainIsOn();
+	TestANewMoonwalkHasNothingOff();
+	TestStepsCanBeAdded();
+	TestAddedStepsStaySeparate();
+	TestAStepOnlyFillsWhatIsFree();
+	TestNoMoreStepsThanFit();
 	return ReportChecks("MoonwalkTest");
 }

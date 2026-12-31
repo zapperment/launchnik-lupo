@@ -37,6 +37,9 @@ public:
 	// What the display is told of each lane (motherboard_def.lua).
 	static const int kLaneCharacters = 10;
 	static const int kLanesCharacters = kLaneCharacters * Lanes::kCount + 5;
+	// Added to the first character of where a stretch of a moonwalk starts, in
+	// display_moonwalk, while it is off.
+	static const int kStretchOff = 32;
 	static const int kMoonwalkCharacters = (1 + 2 * CMoonwalk::kMost) * Lanes::kCount;
 
 	explicit CLupo(TJBox_Float64 iSampleRate);
@@ -132,6 +135,8 @@ private:
 	void ReleaseLoop(SLoop& ioLoop);
 	bool IsReady(int iSlot) const;
 	void AskForSpare(int iBars);
+	void SwitchRecording(bool iOn);
+	TJBox_Float64 RecordingGrid() const;
 	int TakeSpare(TJBox_UInt32 iFrames);
 
 	bool IsEmpty(int iLoop) const;
@@ -142,6 +147,7 @@ private:
 	void ClickLane(int iButton, int iLane);
 	void MoveMarkers(int iLane, int iRequest);
 	void MoonwalkLanes();
+	void ClickMoonwalk(int iLane, int iRequest);
 	bool IsToBeReversed(int iLoop, int iLane) const;
 	void TurnLanes();
 	int TakeOverAt(int iLane, TJBox_Float64& oAnchor) const;
@@ -225,7 +231,7 @@ private:
 	int fSpare;
 
 	// Recording: what started it, the bars an empty loop gets, and changes
-	// waiting for the next bar (REC on the panel).
+	// waiting for the next bar or the loop's start (REC, see RecordingGrid).
 	bool fRecording;
 	ESource fSource;
 	int fSourceBars;
