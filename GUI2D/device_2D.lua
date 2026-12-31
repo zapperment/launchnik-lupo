@@ -40,7 +40,10 @@ front = {
 	Display = { offset = DISPLAY_OFFSET, { path = "Big_Display_1frame" } },
 	InputLevel = { offset = { 80, 560 }, { path = "Knob_63frames", frames = 63 } },
 	LoopLevel = { offset = { 80, 1220 }, { path = "Knob_63frames", frames = 63 } },
-	Thru = { offset = { 3470, 920 }, { path = "Button_Thru_2frames", frames = 2 } },
+	-- Right of the display, level with the knobs on the left; stand-ins until
+	-- the real panel is drawn.
+	Grid = { offset = { 3370, 1220 }, { path = "Knob_63frames", frames = 63 } },
+	Thru = { offset = { 3470, 570 }, { path = "Button_Thru_2frames", frames = 2 } },
 	DisplayArea = { offset = DISPLAY_OFFSET, { size = { 2810, 1495 } } },
 	-- The playhead is drawn into a display of its own on top, so that
 	-- moving it does not draw the waveform again.
@@ -53,6 +56,19 @@ for loop = 1, 8 do
 		offset = { LOOP_LEFT + 10 + (loop - 1) * LOOP_PITCH, LOOP_TOP + 10 },
 		{ path = "Click_Loop_2frames", frames = 2 },
 	}
+end
+-- Click areas over the lanes' buttons, which DisplayPanel.cpp draws: the
+-- lane's number on its left, reverse, moonwalk, mute, solo and clear on its right.
+for lane = 1, 3 do
+	local top = DISPLAY_OFFSET[2] + 166 + (lane - 1) * 434
+	front["Lane" .. lane .. "Select"] = { offset = { DISPLAY_OFFSET[1] + 61, top }, { path = "Click_Lane_2frames", frames = 2 } }
+	-- Reverse and moonwalk share the first row, mute and solo the second.
+	local left = DISPLAY_OFFSET[1] + 2250
+	front["Lane" .. lane .. "Reverse"] = { offset = { left, top }, { path = "Click_Lane_Reverse_2frames", frames = 2 } }
+	front["Lane" .. lane .. "Moonwalk"] = { offset = { left + 160, top }, { path = "Click_Lane_Moonwalk_2frames", frames = 2 } }
+	front["Lane" .. lane .. "Mute"] = { offset = { left, top + 145 }, { path = "Click_Lane_Half_2frames", frames = 2 } }
+	front["Lane" .. lane .. "Solo"] = { offset = { left + 255, top + 145 }, { path = "Click_Lane_Half_2frames", frames = 2 } }
+	front["Lane" .. lane .. "Clear"] = { offset = { left, top + 290 }, { path = "Click_Lane_Button_2frames", frames = 2 } }
 end
 
 folded_front = {

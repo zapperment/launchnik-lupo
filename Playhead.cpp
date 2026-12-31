@@ -1,6 +1,7 @@
 #include "Playhead.h"
 
 const double CPlayhead::kJumpDistance = 0.05;
+const double CPlayhead::kJumpSeconds = 0.1;
 const double CPlayhead::kPull = 0.25;
 
 namespace {
@@ -42,7 +43,8 @@ double CPlayhead::Update(double iReported, double iSpeed, long long iNowUS) {
 		else if (error < -0.5) {
 			error += 1.0;
 		}
-		now = error > kJumpDistance || error < -kJumpDistance ? iReported : Wrap(now + error * kPull);
+		const double jump = speed * kJumpSeconds > kJumpDistance ? speed * kJumpSeconds : kJumpDistance;
+		now = error > jump || error < -jump ? iReported : Wrap(now + error * kPull);
 	}
 	fBase = now;
 	fBaseUS = iNowUS;

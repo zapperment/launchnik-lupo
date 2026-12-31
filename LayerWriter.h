@@ -21,8 +21,10 @@ public:
 	void Restart() { fHasLast = false; }
 
 	// Adds iLeft and iRight, times iGain, at iFrame of the iFrames frames of
-	// ioSamples.
-	void Write(float* ioSamples, unsigned iFrames, unsigned iFrame, float iLeft, float iRight, float iGain);
+	// ioSamples. iBackwards says that the writes go from the layer's end to
+	// its start, as in reverse, so that skipped frames are filled that way;
+	// call Restart when it changes.
+	void Write(float* ioSamples, unsigned iFrames, unsigned iFrame, float iLeft, float iRight, float iGain, bool iBackwards = false);
 
 private:
 	bool fHasLast = false;
