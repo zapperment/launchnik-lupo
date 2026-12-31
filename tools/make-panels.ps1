@@ -114,9 +114,10 @@ foreach ($spec in @(@("Click_Button_2frames.png", 210, 215), @("Click_Loop_2fram
 }
 
 # A meter, thin, beside its knob: twelve lights from the bottom up, green, then yellow, red for
-# clipping; frame n has n lit (Lupo.cpp, kMeterLevels).
-$lights = 12; $lw = 36; $lh = 18; $gap = 8; $fh = $lights * ($lh + $gap) - $gap
-$c = New-Canvas $lw ($fh * ($lights + 1)); $bmp = $c[0]; $g = $c[1]
+# clipping; frame n has n lit (Lupo.cpp, kMeterLevels). RE2DRender wants frames in multiples of 5,
+# so they are padded on the right and at the bottom.
+$lights = 12; $lw = 36; $lh = 18; $gap = 8; $fw = 40; $fh = 305
+$c = New-Canvas $fw ($fh * ($lights + 1)); $bmp = $c[0]; $g = $c[1]
 $g.Clear([System.Drawing.Color]::Transparent)
 for ($frame = 0; $frame -le $lights; $frame++) {
 	for ($light = 0; $light -lt $lights; $light++) {
