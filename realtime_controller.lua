@@ -49,6 +49,7 @@ for loop = 1, 8 do
 end
 for lane = 1, 3 do
 	table.insert(notify, "/custom_properties/lane_" .. lane .. "_markers")
+	table.insert(notify, "/custom_properties/lane_" .. lane .. "_stretch")
 	table.insert(notify, "/custom_properties/lane_" .. lane .. "_moonwalk_held")
 	table.insert(notify, "/custom_properties/lane_" .. lane .. "_clear_held")
 	for _, button in ipairs({ "select", "reverse", "mute", "solo" }) do

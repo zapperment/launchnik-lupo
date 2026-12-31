@@ -84,7 +84,7 @@ Said of a **lane** that plays backwards, switched with its REV button. It stays 
 _Avoid_: Backwards mode, direction
 
 **Moonwalk**:
-The stretches of a **loop** that one of its **lanes** plays backwards while the loop walks on, repeated with every round. It is played with the lane's MOONWALK button while the loop plays: the lane is **reversed** for as long as the button is held. The first press begins a new moonwalk in place of the old one, and presses are taken for one round from there. Stretches snap to **GRID**. The moonwalk works the lane's REV switch, and a click on REV removes it. It follows the loop, not the part between the **markers**.
+The stretches of a **loop** that one of its **lanes** plays backwards while the loop walks on, repeated with every round. It is played with the lane's MOONWALK button while the loop plays: the lane is **reversed** for as long as the button is held. The first press begins a new moonwalk in place of the old one, and presses are taken for one round from there. Stretches snap to **GRID**, and a click on one on the display switches it off, so that it plays forwards but stays, or on again; a click beside them adds one, a step of **GRID** long. The moonwalk works the lane's REV switch, and a click on REV removes it. It follows the loop, not the part between the **markers**.
 _Avoid_: Reverse rhythm, reverse pattern, gate, tap, hold
 
 **Muted**, **soloed**:

@@ -43,6 +43,9 @@ const TJBox_Tag kLaneMoonwalkTag = 86;
 const TJBox_Tag kLaneClearTag = 89;
 // Whether to record, set by automation and the Combinator.
 const TJBox_Tag kRecordTag = 92;
+// Clicks on the moonwalks of lane 1 to 3 (Lanes::Request, for the unit
+// clicked).
+const TJBox_Tag kLaneStretchTag = 93;
 // Memory slot n (a native object) and its request: kBufferTag + n - 1 and
 // kBufferRequestTag + n - 1.
 const TJBox_Tag kBufferTag = 101;

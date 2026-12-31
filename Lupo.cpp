@@ -192,6 +192,11 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 			MoveMarkers(static_cast<int>(diff.fPropertyTag - kLaneMarkersTag), static_cast<int>(JBox_GetNumber(diff.fCurrentValue) + 0.5));
 			continue;
 		}
+		if (diff.fObjectRef == fCustomProperties && diff.fPropertyTag >= kLaneStretchTag &&
+			diff.fPropertyTag < kLaneStretchTag + Lanes::kCount) {
+			ClickMoonwalk(static_cast<int>(diff.fPropertyTag - kLaneStretchTag), static_cast<int>(JBox_GetNumber(diff.fCurrentValue) + 0.5));
+			continue;
+		}
 		bool laneButton = diff.fPropertyTag >= kLaneHeldTag &&
 			diff.fPropertyTag < kLaneHeldTag + kLaneButtonCount * Lanes::kCount;
 		if (diff.fObjectRef == fCustomProperties && diff.fPropertyTag >= kLaneMoonwalkTag &&
@@ -551,6 +556,24 @@ void CLupo::MoveMarkers(int iLane, int iRequest) {
 	moved.fOf = units;
 	if (moved.fEnd > moved.fStart && moved.fEnd <= units) {
 		wanted = moved;
+	}
+}
+
+// A click on a lane's moonwalk on the display: a stretch is switched off or on,
+// and where there is none, a step of GRID is added, except in a lane being
+// recorded into (see MoonwalkLanes).
+void CLupo::ClickMoonwalk(int iLane, int iRequest) {
+	int loop = 0;
+	bool end = false;
+	int unit = 0;
+	if (!Lanes::ReadRequest(iRequest, loop, end, unit) || IsLaneEmpty(loop, iLane)) {
+		return;
+	}
+	CMoonwalk& moonwalk = fLoops[loop].fLanes[iLane].fMoonwalk;
+	const TJBox_Float64 length = LoopLength(loop);
+	if (!moonwalk.Switch(unit, Lanes::Units(length)) && !IsRecordingInto(loop, iLane)) {
+		const int grid = static_cast<int>(JBox_LoadMOMPropertyAsNumber(fCustomProperties, kGridTag) + 0.5);
+		moonwalk.AddStep(unit, length, Lanes::GridUnits(grid, Lanes::Units(fBarLength)));
 	}
 }
 
@@ -1451,6 +1474,9 @@ void CLupo::StoreDisplay() {
 		moonwalks[moonwalkLength++] = static_cast<char>('0' + moonwalk.Count());
 		for (int turn = 0; turn < moonwalk.Count(); ++turn) {
 			PutPair(moonwalk.Turn(turn, units), moonwalks + moonwalkLength);
+			if (turn % 2 == 0 && moonwalk.IsOff(turn / 2)) {
+				moonwalks[moonwalkLength] = static_cast<char>(moonwalks[moonwalkLength] + kStretchOff);
+			}
 			moonwalkLength += 2;
 		}
 	}
