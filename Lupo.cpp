@@ -192,6 +192,11 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 			MoveMarkers(static_cast<int>(diff.fPropertyTag - kLaneMarkersTag), static_cast<int>(JBox_GetNumber(diff.fCurrentValue) + 0.5));
 			continue;
 		}
+		if (diff.fObjectRef == fCustomProperties && diff.fPropertyTag >= kLaneStretchTag &&
+			diff.fPropertyTag < kLaneStretchTag + Lanes::kCount) {
+			ClickMoonwalk(static_cast<int>(diff.fPropertyTag - kLaneStretchTag), static_cast<int>(JBox_GetNumber(diff.fCurrentValue) + 0.5));
+			continue;
+		}
 		bool laneButton = diff.fPropertyTag >= kLaneHeldTag &&
 			diff.fPropertyTag < kLaneHeldTag + kLaneButtonCount * Lanes::kCount;
 		if (diff.fObjectRef == fCustomProperties && diff.fPropertyTag >= kLaneMoonwalkTag &&
@@ -224,8 +229,7 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 			fRunning = !fRunning;
 		}
 		else if (diff.fPropertyTag == kRecHeldTag) {
-			// REC starts recording on the next bar, and switching it off
-			// ends it on the next bar (GLOSSARY.md, REC).
+			// See GLOSSARY.md, REC.
 			SwitchRecording(fRecording ? fStopAtBar : !fStartAtBar);
 		}
 		else if (diff.fPropertyTag == kUndoHeldTag) {
@@ -242,7 +246,7 @@ int CLupo::HandleDiffs(const TJBox_PropertyDiff iPropertyDiffs[], TJBox_UInt32 i
 	return clicked;
 }
 
-// REC on or off, from the next bar: a click on the button changes it, and
+// REC on or off, from the next bar or loop start (RecordingGrid): a click on the button changes it, and
 // automation and the Combinator set it, so that setting it twice changes
 // nothing.
 void CLupo::SwitchRecording(bool iOn) {
@@ -256,6 +260,17 @@ void CLupo::SwitchRecording(bool iOn) {
 	else if (!iOn) {
 		fStartAtBar = false;
 	}
+}
+
+// What REC waits for, as ticks between the places where it may start or end
+// recording: a take starts and ends with its loop, so that it is complete, and
+// an overdub on any bar.
+TJBox_Float64 CLupo::RecordingGrid() const {
+	if (fRecording) {
+		return fStep == kTakeStep ? LoopLength(fStepLoop) : fBarLength;
+	}
+	const int loop = fSelection.Selected();
+	return loop >= 0 && IsEmpty(loop) ? CControlInput::kDefaultBars * fBarLength : fBarLength;
 }
 
 // The loop input and the control input, once a batch.
@@ -541,6 +556,24 @@ void CLupo::MoveMarkers(int iLane, int iRequest) {
 	moved.fOf = units;
 	if (moved.fEnd > moved.fStart && moved.fEnd <= units) {
 		wanted = moved;
+	}
+}
+
+// A click on a lane's moonwalk on the display: a stretch is switched off or on,
+// and where there is none, a step of GRID is added, except in a lane being
+// recorded into (see MoonwalkLanes).
+void CLupo::ClickMoonwalk(int iLane, int iRequest) {
+	int loop = 0;
+	bool end = false;
+	int unit = 0;
+	if (!Lanes::ReadRequest(iRequest, loop, end, unit) || IsLaneEmpty(loop, iLane)) {
+		return;
+	}
+	CMoonwalk& moonwalk = fLoops[loop].fLanes[iLane].fMoonwalk;
+	const TJBox_Float64 length = LoopLength(loop);
+	if (!moonwalk.Switch(unit, Lanes::Units(length)) && !IsRecordingInto(loop, iLane)) {
+		const int grid = static_cast<int>(JBox_LoadMOMPropertyAsNumber(fCustomProperties, kGridTag) + 0.5);
+		moonwalk.AddStep(unit, length, Lanes::GridUnits(grid, Lanes::Units(fBarLength)));
 	}
 }
 
@@ -1163,10 +1196,10 @@ void CLupo::RenderAudio(TJBox_Int32 iOnOffBypass) {
 	const bool thru = JBox_GetBoolean(JBox_LoadMOMPropertyByTag(fCustomProperties, kThruTag));
 	const float inputGain = static_cast<float>(Level(kInputLevelTag));
 	const float loopGain = static_cast<float>(Level(kLoopLevelTag));
-	// REC waits for the next bar to start or end recording.
+	// REC waits for a bar or the loop's start to start or end recording.
 	int barStart = -1;
 	if (fRunning && (fStartAtBar || fStopAtBar)) {
-		barStart = LoopClock::BarStart(fPosition, fTicksPerFrame, fBarLength, kBatchSize);
+		barStart = LoopClock::BarStart(fPosition, fTicksPerFrame, RecordingGrid(), kBatchSize);
 	}
 	bool heard[Lanes::kCount] = {};
 	for (int lane = 0; lane < Lanes::kCount; ++lane) {
@@ -1367,6 +1400,9 @@ void CLupo::StoreDisplay() {
 	info[at++] = state;
 	info[at++] = ';';
 	info[at++] = fStep != kNoStep && fStepLoop == loopIndex ? 'U' : '-';
+	info[at++] = ';';
+	const bool waiting = fRunning && (fRecording ? fStopAtBar && fStepLoop == loopIndex : fStartAtBar);
+	AppendNumber(waiting ? LoopClock::BarsUntilStart(fPosition, RecordingGrid(), fBarLength) : 0, info, at);
 	info[at] = 0;
 	if (std::strcmp(info, fShownInfo) != 0) {
 		JBox_SetRTStringData(fDisplayInfo, static_cast<TJBox_SizeT>(at), reinterpret_cast<const TJBox_UInt8*>(info));
@@ -1438,6 +1474,9 @@ void CLupo::StoreDisplay() {
 		moonwalks[moonwalkLength++] = static_cast<char>('0' + moonwalk.Count());
 		for (int turn = 0; turn < moonwalk.Count(); ++turn) {
 			PutPair(moonwalk.Turn(turn, units), moonwalks + moonwalkLength);
+			if (turn % 2 == 0 && moonwalk.IsOff(turn / 2)) {
+				moonwalks[moonwalkLength] = static_cast<char>(moonwalks[moonwalkLength] + kStretchOff);
+			}
 			moonwalkLength += 2;
 		}
 	}

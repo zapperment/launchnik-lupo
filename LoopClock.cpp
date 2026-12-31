@@ -35,6 +35,15 @@ int BarStart(double iPosition, double iTicksPerFrame, double iBarLength, int iFr
 	return frame < iFrames ? static_cast<int>(frame) : -1;
 }
 
+int BarsUntilStart(double iPosition, double iLength, double iBarLength) {
+	if (iLength <= 0.0 || iBarLength <= 0.0) {
+		return 1;
+	}
+	const double left = iLength - PositionInLoop(iPosition, iLength);
+	const int bars = static_cast<int>(std::ceil(left / iBarLength - kTolerance));
+	return bars < 1 ? 1 : bars;
+}
+
 unsigned FramesFor(double iLength, double iTicksPerFrame) {
 	if (iLength <= 0.0 || iTicksPerFrame <= 0.0) {
 		return 0;

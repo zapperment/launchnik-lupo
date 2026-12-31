@@ -39,6 +39,15 @@ public:
 	// backwards, the next to forwards, and so on.
 	int Turn(int iTurn, int iUnits) const;
 
+	// Switches the stretch that iUnit of iUnits is in off, or on again: while it
+	// is off, it is kept but plays forwards. Returns false if there is none.
+	bool Switch(int iUnit, int iUnits);
+	// Adds a stretch of its own, the step of iGrid that iUnit of a loop of
+	// iLength ticks is in, as far as no other stretch is there.
+	void AddStep(int iUnit, double iLength, int iGrid);
+	// Stretch iStretch is the one from turn 2 * iStretch to the next.
+	bool IsOff(int iStretch) const { return iStretch >= 0 && iStretch < kMost / 2 && fOff[iStretch]; }
+
 private:
 	int Line(double iAt) const;
 	void Keep(int iEnd);
@@ -47,6 +56,7 @@ private:
 	// In order, in 32nd notes of a loop of fUnits.
 	short fTurns[kMost] = {};
 	int fCount = 0;
+	bool fOff[kMost / 2] = {};
 	int fUnits = 1;
 	double fUnitTicks = 1.0;
 	int fGrid = 1;

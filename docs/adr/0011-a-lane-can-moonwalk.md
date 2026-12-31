@@ -9,10 +9,12 @@ Each **lane** has a MOONWALK button next to REV. While the **loop** plays, the l
 - It belongs to the lane of the loop, like its other settings (docs/adr/0009): a clear removes it, undoing the clear brings it back, and a duplicate copies it. It is not saved.
 - What is recorded into a lane with a moonwalk follows it, so that it is heard where and how it was played. Forwards and backwards stretches can use the same audio, so it may be heard in a second place as well. MOONWALK does nothing in a lane being recorded into.
 - At most 32 separate stretches are kept.
+- A click on a stretch in the row switches it off, or on again. While it is off, it is drawn dim and plays forwards, but it is kept, so that it comes back as it was played. Playing onto one that is off turns it on. Only the panel can do this: a display's clicks cannot be automated.
+- A click where there is no stretch adds one, the step of GRID it is in, also in a lane that has no moonwalk yet; the row is therefore there in every lane that holds audio. Stretches that are played become one where they meet, but added ones stay separate, so that each can be switched off again.
 
 ## Considered options
 
 - **Tapping**: each tap turned the lane round. Built first, but one had to keep track of what the next tap would do, a single mistake turned the rest of the round the other way, and the button's name, TAP, suggested a tempo.
 - **A steady speed**, as with tap tempo. Quicker to set, but always even.
 - **Adding presses to the moonwalk** round after round. One mistake would stay until everything was cleared.
-- **Drawing the steps** in the moonwalk's row. Exact, and it can correct single steps, but it is not played. It could be added later.
+- **Only drawing the steps** in the moonwalk's row. Exact, but it is not played. It was added later, beside the button.

@@ -24,6 +24,7 @@ format_version = "4.0"
 --   MOONWALK of lanes 1 to 3, held:            86 to 88
 --   CLEAR of lanes 1 to 3, held:           89 to 91
 --   REC for automation, on or off:         92
+--   clicks on moonwalks of lanes 1 to 3:    93 to 95
 --   memory slots 1 to 32:                  101 to 132
 --   requests for memory slots 1 to 32:     141 to 172
 
@@ -93,7 +94,7 @@ local document_properties = {
 	undo_held = held(6, "text_undo"),
 	-- REC for automation and the Combinator: on or off rather than a press,
 	-- since a Combinator switch stays where it is, and a press while recording
-	-- waits for the next bar. The realtime code acts when it changes; REC on the
+	-- waits before it ends. The realtime code acts when it changes; REC on the
 	-- panel and Launchnik do not move it. Not saved, so that a song does not
 	-- open with REC on.
 	record = jbox.boolean{
@@ -133,6 +134,19 @@ for lane = 1, 3 do
 		steps = 131073,
 		persistence = "none",
 		ui_name = jbox.ui_text("text_lane_" .. lane .. "_markers"),
+		ui_type = jbox.ui_linear{ min = 0, max = 131072, units = { { decimals = 0 } } },
+	}
+end
+
+-- Clicks on the moonwalks on the display, which add stretches or switch them off
+-- or on, as a number like those of the markers (docs/adr/0011).
+for lane = 1, 3 do
+	document_properties["lane_" .. lane .. "_stretch"] = jbox.number{
+		property_tag = 92 + lane,
+		default = 0,
+		steps = 131073,
+		persistence = "none",
+		ui_name = jbox.ui_text("text_lane_" .. lane .. "_stretch"),
 		ui_type = jbox.ui_linear{ min = 0, max = 131072, units = { { decimals = 0 } } },
 	}
 end
@@ -186,9 +200,10 @@ local rt_properties = {
 	display_loop_position = frame(30, "text_display_position", 4097),
 	-- What the display shows of the selected loop (docs/adr/0004): its
 	-- number, bars, state and whether its step can be undone, as
-	-- "loop;bars;state;undo" (state: N no loop selected, E empty, P playing,
-	-- S stopped, A armed or waiting for the next bar, T recording a take,
-	-- O recording an overdub; undo: U or -).
+	-- "loop;bars;state;undo;wait" (state: N no loop selected, E empty, P playing,
+	-- S stopped, A armed or waiting to record, T recording a take,
+	-- O recording an overdub; undo: U or -; wait: how many bars until REC starts
+	-- or ends recording, 0 when it does not wait).
 	display_info = jbox.string{ max_size = 32 },
 	-- Overviews of what the loop's lanes keep, one after the other, and of
 	-- the step's layer, while that is on this loop: 400 characters each, '0'
@@ -213,6 +228,8 @@ local rt_properties = {
 	-- Where the lanes' moonwalks turn them round: for each lane the number of
 	-- turns, '0' plus up to 64, and their places in 32nd notes, two characters
 	-- each as above; or nothing for an empty loop.
+	-- The first character of the turn a stretch starts with has 32 added while
+	-- the stretch is off.
 	display_moonwalk = jbox.string{ max_size = 387 },
 }
 for slot = 1, 32 do
