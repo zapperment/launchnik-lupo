@@ -1,0 +1,8 @@
+.DS_Store
+tmp
+GUI/
+Intermediate-llvm/
+Output/
+*.plist
+tests/build/
+.claude/
